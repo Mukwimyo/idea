@@ -9,6 +9,7 @@
   - `../idea` — 역극 채팅앱 (React + Vite + Supabase, GitHub Pages 배포)
   - `../idea_wiki` — 설정 위키 앱 (React + Vite + Supabase). 인물 설정의 출처 후보
 - 연동 프로젝트의 코드·DB는 이 프로젝트 작업 중에 수정하지 않는다. 연동이 필요하면 설계 문서로 남기고 보고한다
+  - 예외: IDEA WIKI Supabase 프로젝트의 `npc` 스키마는 이 프로젝트의 저장소로 쓴다 (`docs/DESIGN.md` D-013). 그 밖의 스키마·설정은 건드리지 않고, DB 변경은 적용 전에 사용자 확인을 받는다
 - 기술 스택: Node.js + TypeScript (`docs/DESIGN.md` D-005)
 - AI 모델: 로컬 Ollama 우선, 클라우드로 교체 가능한 구조 (D-001·D-002)
 - 작업 환경: 두 PC(3060 12GB / 5060 8GB)에서 이어서 작업. 기본 모델은 8GB에서 돌아가야 한다 (D-002·D-006)
