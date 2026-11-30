@@ -12,6 +12,37 @@ const profile = {
 };
 
 describe('MemoryStore', () => {
+  it('지정한 ID 이후의 현재 방 발화만 순서대로 읽는다', async () => {
+    const store = new MemoryStore();
+    const room = await store.createRoom('등대');
+    const otherRoom = await store.createRoom('부두');
+    const user = await store.addParticipant(room.id, { persona_id: null, user_name: '손님' });
+    const otherUser = await store.addParticipant(otherRoom.id, {
+      persona_id: null,
+      user_name: '선원',
+    });
+    const first = await store.addMessage({
+      room_id: room.id,
+      participant_id: user.id,
+      content: '안녕하세요.',
+    });
+    await store.addMessage({
+      room_id: otherRoom.id,
+      participant_id: otherUser.id,
+      content: '여기는 부두.',
+    });
+    const second = await store.addMessage({
+      room_id: room.id,
+      participant_id: user.id,
+      content: '불을 켤게요.',
+    });
+
+    expect(await store.listMessages(room.id)).toEqual([first, second]);
+    expect(await store.listMessages(room.id, { afterId: 0n })).toEqual([first, second]);
+    expect(await store.listMessages(room.id, { afterId: first.id })).toEqual([second]);
+    expect(await store.listMessages(room.id, { afterId: second.id })).toEqual([]);
+  });
+
   it('동일 slug에 버전을 추가하고 저장된 프로필을 외부 수정으로부터 보호한다', async () => {
     const store = new MemoryStore();
     const first = await store.savePersonaVersion('hejin', profile);

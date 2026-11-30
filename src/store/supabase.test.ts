@@ -190,6 +190,32 @@ describe('Supabase 저장소', () => {
     await expect(store.addMessage(input.message)).rejects.toThrow('정밀도 손실 없이');
   });
 
+  it('발화 커서를 문자열로 보내고 ID 오름차순으로 조회한다', async () => {
+    const { store, from } = fakeStore();
+    const nextId = BigInt(id) + 1n;
+    const range = vi
+      .fn()
+      .mockResolvedValue({ data: [{ id: nextId.toString() }], count: 1, error: null });
+    const order = vi.fn().mockReturnValue({ range });
+    const gt = vi.fn().mockReturnValue({ order });
+    const eq = vi.fn().mockReturnValue({ gt });
+    const select = vi.fn().mockReturnValue({ eq });
+    from.mockReturnValue({ select });
+
+    expect((await store.listMessages('room', { afterId: BigInt(id) })).map(({ id }) => id)).toEqual(
+      [nextId],
+    );
+    expect(eq).toHaveBeenCalledWith('room_id', 'room');
+    expect(gt).toHaveBeenCalledWith('id', id);
+    expect(order).toHaveBeenCalledWith('id');
+  });
+
+  it('PostgreSQL bigint 최댓값보다 큰 커서에는 빈 결과를 반환한다', async () => {
+    const { store, from } = fakeStore();
+    expect(await store.listMessages('room', { afterId: 9223372036854775808n })).toEqual([]);
+    expect(from).not.toHaveBeenCalled();
+  });
+
   it('동시 발화 오류를 번역하고 서버의 오류 원문을 버린다', async () => {
     const { store, rpc, key } = fakeStore();
     rpc.mockResolvedValue({ data: null, error: { code: 'PNC05', message: key, details: key } });

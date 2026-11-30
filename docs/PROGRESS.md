@@ -20,6 +20,7 @@
 - 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/memory/`, `src/cli/`, `src/config.ts`. 테스트 187개 통과. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
 - PR #16 (D-015-B): 병합됨. 인물별 요약과 진행 저장, 기억 검색, 임베딩 공급자, 대화 프롬프트 v4, 두 저장소와 설정을 추가했다. 임베딩이 없는 후보(종료 이벤트 포함)는 bigram으로 비교한다. 기억 글자 한도는 날짜가 붙은 각 줄과 줄바꿈을 센다. 상대 시각은 경과한 24시간 단위로 표시한다. `MemoryService.flush`는 여러 묶음으로 나눠 남은 발화를 처리한다.
 - PR #17 (D-015-C): 기억 관리·대화 CLI와 요약·회상 평가 스크립트를 연결했다. 대화의 `/memory`는 그 방에 참여한 적 있는 NPC를 대상으로 한다. NPC 퇴장 시에는 먼저 퇴장을 기록해 요약할 발화 범위를 확정한다.
+- PR #28 (D-016-A): 읽기 전용 관리자 API·로컬 서버(`npm run admin`, 127.0.0.1:5174), `listMessages` `afterId`, `ADMIN_PORT`. 테스트 236개. 실제 Supabase로 응답 확인. 메모: D-016-B의 Vite 프록시는 `changeOrigin: true`여야 Host 검사(403)를 통과한다
 
 ## 다음 작업
 
