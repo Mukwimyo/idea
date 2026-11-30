@@ -21,6 +21,7 @@ import { isUsableVector } from './similarity.js';
 import {
   buildSummaryPrompt,
   includesMessage,
+  isSmallTalkOnly,
   MEMORY_PROMPT_FORMAT,
   parseSummary,
 } from './summarize.js';
@@ -179,34 +180,37 @@ export class MemoryService {
       const first = chunk[0];
       const last = chunk.at(-1);
       if (!first || !last) break;
-      onSummary?.();
-      const response = await this.provider.chat({
-        ...options,
-        temperature,
-        messages: buildSummaryPrompt(speaker, room, chunk, participants),
-      });
-      const { items, malformed } = parseSummary(
-        response.content,
-        participants,
-        maxPerChunk,
-        new Date(last.created_at),
-      );
-      if (malformed) console.warn('기억 요약 형식 오류:', response.content);
-      const vectors = await this.embed(items.map(({ content }) => content));
-      const memories = items.map((item, index): NewMemory => {
-        const vector = vectors[index];
-        return {
-          ...item,
-          importance: 3,
-          kind: 'episode',
-          first_message_id: first.id,
-          last_message_id: last.id,
-          embedding: vector ?? null,
-          embedding_model: vector ? embeddingModel : null,
-          model: response.model,
-          prompt_format: MEMORY_PROMPT_FORMAT,
-        };
-      });
+      let memories: NewMemory[] = [];
+      if (!isSmallTalkOnly(chunk)) {
+        onSummary?.();
+        const response = await this.provider.chat({
+          ...options,
+          temperature,
+          messages: buildSummaryPrompt(speaker, room, chunk, participants),
+        });
+        const { items, malformed } = parseSummary(
+          response.content,
+          participants,
+          maxPerChunk,
+          new Date(last.created_at),
+        );
+        if (malformed) console.warn('기억 요약 형식 오류:', response.content);
+        const vectors = await this.embed(items.map(({ content }) => content));
+        memories = items.map((item, index) => {
+          const vector = vectors[index];
+          return {
+            ...item,
+            importance: 3,
+            kind: 'episode',
+            first_message_id: first.id,
+            last_message_id: last.id,
+            embedding: vector ?? null,
+            embedding_model: vector ? embeddingModel : null,
+            model: response.model,
+            prompt_format: MEMORY_PROMPT_FORMAT,
+          };
+        });
+      }
       await this.store.saveMemories({
         roomId: room.id,
         personaId: speaker.persona_id,
