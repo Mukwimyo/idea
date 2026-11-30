@@ -98,6 +98,25 @@ describe('OpenAICompatibleProvider.chat', () => {
     });
   });
 
+  it('설정의 생각 분량을 보내고, 요청 값이 있으면 그것을 쓴다', async () => {
+    const provider = new OpenAICompatibleProvider(
+      { ...config, reasoningEffort: 'none' },
+      { fetch: fetchMock, now: () => 0 },
+    );
+    const reply = () =>
+      Response.json({ choices: [{ message: { content: '네' }, finish_reason: 'stop' }] });
+    fetchMock.mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply());
+
+    const first = await provider.chat(request);
+    const second = await provider.chat({ ...request, reasoningEffort: 'high' });
+
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies[0].reasoning_effort).toBe('none');
+    expect(bodies[1].reasoning_effort).toBe('high');
+    expect(first.options.reasoningEffort).toBe('none');
+    expect(second.options.reasoningEffort).toBe('high');
+  });
+
   it.each([undefined, 'tool_calls'])('기타 종료 사유로 매핑한다 (%s)', async (finishReason) => {
     const provider = new OpenAICompatibleProvider(config, { fetch: fetchMock });
     fetchMock.mockResolvedValueOnce(

@@ -201,6 +201,11 @@ export function loadLLMConfig(env?: Record<string, string | undefined>): LLMConf
 
 실제 서버 확인용 통합 테스트는 선택이다. 넣는다면 `test/llm.integration.test.ts`에 두고, `LLM_INTEGRATION=1`일 때만 실행한다(기본 `npm test`에서는 건너뜀).
 
+#### 추가: 생각 분량 (`reasoningEffort`) — 2026-11-30
+
+- `ChatOptions.reasoningEffort?: 'none' | 'low' | 'medium' | 'high'` → 요청 본문 `reasoning_effort`. 요청에 없으면 설정 `LLM_REASONING_EFFORT`(선택), 둘 다 없으면 보내지 않는다. 실제로 보낸 값은 `options`에 남긴다(D-010)
+- 이유: `qwen3:8b`는 생각 모드가 기본으로 켜져 있어, 생각이 `max_tokens`(300)를 다 써 대답이 비거나 잘렸다. `none`이면 생각 없이 대답한다(Ollama 0.40.19에서 확인, 응답 평균 5.5초 → 0.7초)
+
 #### 알려진 제약
 
 - Ollama의 OpenAI 호환 엔드포인트는 요청마다 컨텍스트 길이(`num_ctx`)를 지정할 수 없다. 긴 프롬프트가 잘릴 수 있으므로 D-002 모델 비교 때 Ollama 서버 설정(`OLLAMA_CONTEXT_LENGTH`) 또는 Modelfile로 정한다

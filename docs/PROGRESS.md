@@ -12,13 +12,15 @@
 - PR #6 (D-014 설계): 병합됨 (2026-11-30). #5는 기준 브랜치 삭제로 닫혀 #6으로 대체
 - PR #7 (D-014-A 마이그레이션): 병합됨. **IDEA WIKI DB에 적용 완료** (2026-11-30, 사용자 승인, Supabase 마이그레이션 이름 `npc_init`). advisors의 `npc` 관련 항목은 의도된 "RLS 정책 없음"(INFO)뿐
 - PR #8 (D-014-B 순수 로직·메모리 저장소): 병합됨
-- D-014-C (Supabase 저장소·CLI·예시): Codex 구현 + Claude가 메모리 모드 자동 불러오기 추가. RPC 마이그레이션 `20261130040000_npc_save_turn.sql`은 **DB 미적용**
-- 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/cli/`, `src/config.ts`. 단위 테스트 122개. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
+- PR #9 (D-014-C Supabase 저장소·CLI·예시): 병합됨. RPC 마이그레이션 `npc_save_turn` **IDEA WIKI 적용 완료**(2026-11-30, 사용자 승인). 오류 경로 6가지를 롤백 트랜잭션으로 확인
+- **Supabase 실제 연결 완료** (2026-11-30): 사용자가 Data API에 `npc` 노출, `.env` 작성. 예시 인물 2명·지식 4개를 DB에 넣음. `qwen3:8b`로 실제 대화·저장 확인(시험 대화방 3개 남아 있음)
+- D-012 추가: 생각 분량 옵션 `LLM_REASONING_EFFORT` (qwen3용)
+- 3060 PC Ollama: `D:\Ollamapp`에 설치, 모델 `D:\Ollama\models`. 설치 직후 앱이 서버를 못 띄워서 `ollama serve`를 직접 실행 중. 재부팅 후 앱이 D 경로로 서버를 띄우는지 확인 필요
+- 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/cli/`, `src/config.ts`. 단위 테스트 125개. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
 
 ## 다음 작업
 
-1. **Supabase 실제 연결**: RPC 마이그레이션 적용(사용자 확인) → 사용자가 대시보드에서 Data API 노출 스키마에 `npc` 추가 → `.env`에 `SUPABASE_URL`·`SUPABASE_SERVICE_ROLE_KEY`를 사용자가 입력 → RPC 오류 경로를 롤백 트랜잭션으로 확인 → `npm run persona -- import`로 확인
-2. **D-002 후보 모델 비교** (계획: `docs/MODEL_EVAL.md`, 메모리 모드로 가능): 한국어 역극용 7~9B 모델 2~3개를 같은 프롬프트로 비교 (D-012 `listModels`·`chat` 사용). 3060 PC: Ollama를 `D:\Ollama`에 설치, 모델 저장 위치는 `OLLAMA_MODELS=D:\Ollama\models` (C 드라이브 사용 금지, 사용자 지시)
+1. **D-002 후보 모델 비교** (계획: `docs/MODEL_EVAL.md`, 메모리 모드로 가능): 한국어 역극용 7~9B 모델 2~3개를 같은 프롬프트로 비교 (D-012 `listModels`·`chat` 사용). 3060 PC: Ollama를 `D:\Ollama`에 설치, 모델 저장 위치는 `OLLAMA_MODELS=D:\Ollama\models` (C 드라이브 사용 금지, 사용자 지시)
 
 ## 협업 모델 (2026-11-30 사용자 지시)
 
@@ -28,8 +30,7 @@
 
 ## 사용자 확인 대기
 
-- RPC 마이그레이션(`20261130040000_npc_save_turn.sql`) IDEA WIKI 적용 승인
-- 대시보드에서 Data API에 `npc` 노출 (사용자 작업)
+- 없음
 
 ## 참고 (작업 환경)
 

@@ -5,10 +5,16 @@ export interface ChatMessage {
   content: string;
 }
 
+/** 추론(생각) 모델의 생각 분량. 요청 본문에는 reasoning_effort로 보낸다. 'none'은 생각을 끈다 */
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
+
+export const reasoningEfforts: readonly ReasoningEffort[] = ['none', 'low', 'medium', 'high'];
+
 export interface ChatOptions {
   temperature?: number;
   maxTokens?: number;
   stop?: string[];
+  reasoningEffort?: ReasoningEffort; // 없으면 설정값, 설정에도 없으면 보내지 않는다
 }
 
 export interface ChatRequest extends ChatOptions {

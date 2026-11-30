@@ -1,8 +1,12 @@
+import { reasoningEfforts } from './types.js';
+import type { ReasoningEffort } from './types.js';
+
 export interface LLMConfig {
   baseUrl: string;
   apiKey?: string;
   model: string;
   timeoutMs: number;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export function loadLLMConfig(env: Record<string, string | undefined> = process.env): LLMConfig {
@@ -22,11 +26,20 @@ export function loadLLMConfig(env: Record<string, string | undefined> = process.
     throw new Error('LLM_TIMEOUT_MS는 밀리초 단위의 양의 정수여야 합니다.');
   }
 
+  const reasoningEffort = env.LLM_REASONING_EFFORT || undefined;
+  if (
+    reasoningEffort !== undefined &&
+    !reasoningEfforts.includes(reasoningEffort as ReasoningEffort)
+  ) {
+    throw new Error('LLM_REASONING_EFFORT는 none, low, medium, high 중 하나여야 합니다.');
+  }
+
   const apiKey = env.LLM_API_KEY;
   return {
     baseUrl: baseUrl.replace(/\/+$/, ''),
     model,
     timeoutMs,
     ...(apiKey ? { apiKey } : {}),
+    ...(reasoningEffort ? { reasoningEffort: reasoningEffort as ReasoningEffort } : {}),
   };
 }

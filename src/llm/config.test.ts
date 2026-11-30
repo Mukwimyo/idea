@@ -26,6 +26,21 @@ describe('loadLLMConfig', () => {
     });
   });
 
+  it('생각 분량 설정을 읽고, 비어 있으면 생략한다', () => {
+    expect(loadLLMConfig({ LLM_MODEL: 'm', LLM_REASONING_EFFORT: 'none' }).reasoningEffort).toBe(
+      'none',
+    );
+    expect(loadLLMConfig({ LLM_MODEL: 'm', LLM_REASONING_EFFORT: '' })).not.toHaveProperty(
+      'reasoningEffort',
+    );
+  });
+
+  it('잘못된 생각 분량이면 오류를 던진다', () => {
+    expect(() => loadLLMConfig({ LLM_MODEL: 'm', LLM_REASONING_EFFORT: 'off' })).toThrow(
+      'LLM_REASONING_EFFORT',
+    );
+  });
+
   it('빈 API 키를 생략한다', () => {
     expect(loadLLMConfig({ LLM_MODEL: 'local-model', LLM_API_KEY: '' })).not.toHaveProperty(
       'apiKey',
