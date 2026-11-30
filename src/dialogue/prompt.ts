@@ -24,7 +24,7 @@ export interface PromptInput {
 export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
-  prompt_format: 'v1';
+  prompt_format: 'v2';
 }
 
 function buildSystemMessage(input: PromptInput): ChatMessage {
@@ -59,11 +59,13 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
     `[지금 상황] ${room.setting}`,
     people.length ? `[함께 있는 사람] ${people.join('\n')}` : '[함께 있는 사람]',
     '[규칙]',
+    `- 역극 속 ${name}으로서만 말한다. AI나 상담원처럼 굴지 않는다. "더 궁금한 점이 있으신가요?" 같은 끝인사나 도움 제안을 하지 않는다`,
     `- ${name}의 대사 한 번만 쓴다. 다른 사람의 대사나 반응을 쓰지 않는다`,
-    `- 앞에 "${name}:" 같은 이름표를 붙이지 않는다`,
-    '- 행동이나 표정은 *별표* 안에 짧게 쓴다',
-    '- 설정과 [아는 것]에 없는 일은 아는 척하지 않는다',
-    '- 1~3문장으로 짧게 말한다',
+    `- 앞에 "${name}:" 같은 이름표를 붙이지 않고, 대사를 따옴표로 감싸지 않는다`,
+    '- 대사는 1~2문장으로 짧게 한다. 행동이나 표정은 *별표* 안에 한 번만 짧게 쓴다(없어도 된다)',
+    '- 한국어로만 말한다. 영어 단어나 한자를 섞지 않는다',
+    '- [말투]는 상대가 누구든 지킨다',
+    '- 설정과 [아는 것]에 없는 일, 특히 다른 사람의 물건·사정·비밀은 모른다. 모르면 모른다고 하거나 되묻고, 지어내지 않는다',
   );
   return { role: 'system', content: lines.join('\n') };
 }
@@ -114,6 +116,6 @@ export function buildPrompt(input: PromptInput): DialoguePrompt {
   return {
     messages: [buildSystemMessage(input), ...dialogue],
     historyMessageIds: ids.reverse(),
-    prompt_format: 'v1',
+    prompt_format: 'v2',
   };
 }

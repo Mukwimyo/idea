@@ -72,7 +72,7 @@ describe('RoomService', () => {
       persona_version_id: version.id,
       prompt_snapshot_id: first.snapshot.id,
       history_message_ids: [last.id],
-      prompt_format: 'v1',
+      prompt_format: 'v2',
       provider: 'fake-model',
       model: 'resolved-model',
       options: { model: 'requested-model', temperature: 0.8, maxTokens: 300 },
