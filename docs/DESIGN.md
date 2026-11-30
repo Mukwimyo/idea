@@ -37,6 +37,7 @@
 3. **자율 행동**: 시뮬레이션 시계(tick)마다 NPC가 상황을 보고 계획을 세워 행동. 예: 먼저 말 걸기, 장소 이동, 다른 NPC와 상호작용
 
 - 인물 설정은 처음에는 이 프로젝트의 파일로 관리한다. 나중에 `../idea_wiki`에서 가져오는 방식을 검토한다
+- (D-014) 인물 설정 기준을 DB로 바꾸고, 파일은 가져오기용으로만 쓴다
 
 ### D-005 언어: Node.js + TypeScript — 확정
 
@@ -241,6 +242,185 @@ export function loadLLMConfig(env?: Record<string, string | undefined>): LLMConf
 |---|---|
 | `SUPABASE_URL` | IDEA WIKI 프로젝트 URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | service role 키 (비밀) |
+
+### D-014 D-004 1단계: 인물 설정 + 대화방 대화 — 확정 (2026-11-30, 사용자: "추천대로 해 줘")
+
+구분: **신규** (`src/`에는 LLM 호출 계층만 있고 인물·대화방·저장소 코드는 없음). D-007·D-009·D-010·D-012·D-013을 반영한다.
+
+#### 범위
+
+- 포함: 인물 설정(지역·소속 포함), 지식 항목과 공개 범위 거르기(D-007), 대화방·참여자·발화, 다음 화자 고르기(D-009), 프롬프트 조립, 응답 다듬기, 생성 로그(D-010-1·3), 평가 저장(R-005), CLI 대화 화면, 저장소 2종(Supabase·메모리)
+- 제외(나중에 별도 ID로): 기억(D-004 2단계), 자율 행동, 소문 전파, 이벤트가 성격에 따라 다르게 미치는 영향, 나쁜 예 프롬프트(D-010-2), 관리자 GUI(D-008), 채팅앱 연동(D-003), LLM으로 화자 고르기, 스트리밍
+
+#### 결정
+
+1. **인물 설정은 DB가 기준이다.** D-004의 "처음에는 파일로 관리"를 바꾼다: 두 PC에서 같은 설정을 써야 하고(D-013), 로그가 설정 버전을 참조해야 하기 때문이다. 편집은 JSON 파일을 CLI로 가져오는 방식으로 하고(GUI 전까지), 실제 인물 파일은 `data/`에 둔다(저장소 제외). 저장소에는 예시 `examples/personas/*.json`만 둔다
+2. **인물 설정은 버전으로 저장한다.** 가져올 때마다 새 버전 행을 만들고, 생성 로그는 버전 ID를 참조한다
+3. **프롬프트는 통째로 저장하지 않고 다시 만들 수 있게 저장한다**(D-013 용량). 시스템 프롬프트는 해시로 중복을 없앤 `prompt_snapshots`에 한 번만 저장하고, 생성 로그에는 스냅샷 ID + 히스토리에 넣은 발화 ID 목록 + 프롬프트 형식 버전(`prompt_format`)을 남긴다. 같은 입력이면 같은 메시지가 나오도록 변환을 결정적으로 만든다. 발화당 로그는 수백 바이트로 추정한다
+4. **다음 화자는 규칙으로 고른다**(LLM 호출 없이, 8GB 응답 속도 때문). 아래 "화자 고르기"
+5. **저장소는 인터페이스(`NpcStore`) 뒤에 둔다.** 구현은 `SupabaseStore`와 `MemoryStore` 두 개다. 테스트와 DB 없이 써 보기(`NPC_STORE=memory`)에 메모리 구현을 쓴다
+6. **첫 화면은 CLI다.** GUI(D-008) 전까지 터미널 REPL로 대화·평가한다
+
+#### 데이터 (`npc` 스키마, `supabase/migrations/`)
+
+모든 테이블에 RLS를 켜고 정책은 만들지 않는다(D-013-3). 기본 키는 `uuid`(`gen_random_uuid()`), 시각은 `timestamptz default now()`.
+
+| 테이블 | 주요 열 | 비고 |
+|---|---|---|
+| `personas` | `id`, `slug` unique, `current_version_id`, `created_at`, `archived_at` | 인물 식별. 이름 등은 버전에 |
+| `persona_versions` | `id`, `persona_id`, `version` int, `profile` jsonb, `created_at` | (`persona_id`,`version`) unique |
+| `knowledge_items` | `id`, `title`, `content`, `kind`(`fact`·`event`), `visibility`(`public`·`region`·`affiliation`·`private`), `scope` text[], `starts_at`, `ends_at`, `created_at` | `scope`: 지역명·소속명·인물 slug 목록. `public`이면 빈 배열 |
+| `rooms` | `id`, `title`, `setting` text, `created_at`, `closed_at` | `setting`: 장소·상황 설명 |
+| `room_participants` | `id`, `room_id`, `persona_id` null, `user_name` null, `joined_at`, `left_at` | 둘 중 하나만 채운다(check) |
+| `messages` | `id` bigint identity, `room_id`, `participant_id`, `content`, `created_at` | 정렬은 `id` |
+| `prompt_snapshots` | `id`, `sha256` unique, `content` | 시스템 프롬프트 본문 |
+| `generations` | `id`, `message_id` unique, `persona_version_id`, `prompt_snapshot_id`, `history_message_ids` bigint[], `prompt_format`, `provider`, `model`, `options` jsonb, `finish_reason`, `usage` jsonb null, `latency_ms`, `raw_content` text null, `created_at` | `raw_content`는 다듬기 전 출력이 저장 내용과 다를 때만 |
+| `ratings` | `id`, `message_id`, `verdict`(`good`·`bad`), `reason` text, `created_at` | 한 발화에 여러 개 가능 |
+
+`profile` 형식 (`src/persona/types.ts`의 `PersonaProfile`, 가져올 때 검증):
+
+```ts
+interface PersonaProfile {
+  name: string;
+  aliases?: string[]; // 호칭·별명. 화자 고르기의 이름 언급 판단에 쓴다
+  summary: string; // 한 줄 소개 (나이·직업 등)
+  region: string; // D-007 지역
+  affiliations: string[]; // D-007 소속 (없으면 빈 배열)
+  personality: string;
+  speechStyle: string;
+  background: string;
+  interests?: string[];
+  relationships?: { slug: string; description: string }[]; // 다른 인물에 대한 이 인물의 인식
+  exampleLines?: string[]; // 말투 예시 대사 (최대 5개 권장)
+}
+```
+
+#### 지식 거르기 (D-007 1단계분)
+
+- 인물이 받는 항목: `public` 전부 + `region`이면 `scope`에 자기 지역 포함 + `affiliation`이면 자기 소속과 겹침 + `private`이면 `scope`에 자기 slug 포함
+- 기간: `starts_at <= 지금`이고 (`ends_at`이 없거나 `지금 < ends_at`). 끝난 이벤트는 넣지 않는다(지난 일로 기억하는 것은 2단계)
+- 개수가 많으면 `starts_at` 최신순(없으면 `created_at`)으로 글자 수 한도(`knowledgeCharBudget`, 기본 1500자)까지만 넣는다
+
+#### 프롬프트 조립 (`prompt_format` = `"v1"`)
+
+시스템 메시지 1개 + 히스토리. 시스템 메시지(한국어):
+
+```
+당신은 역극 속 인물 "{name}"이다. 아래 설정대로 {name}의 말과 행동만 쓴다.
+
+[인물] {summary} / 지역: {region} / 소속: {affiliations}
+[성격] {personality}
+[말투] {speechStyle}
+[배경] {background}
+[관심사] {interests}            (있을 때만)
+[말투 예시] - {exampleLines}     (있을 때만)
+[아는 것] - {knowledge title}: {content}   (있을 때만)
+[지금 상황] {room.setting}
+[함께 있는 사람] {이름} — {relationships의 설명 또는 "처음 보는 사람"}
+[규칙]
+- {name}의 대사 한 번만 쓴다. 다른 사람의 대사나 반응을 쓰지 않는다
+- 앞에 "{name}:" 같은 이름표를 붙이지 않는다
+- 행동이나 표정은 *별표* 안에 짧게 쓴다
+- 설정과 [아는 것]에 없는 일은 아는 척하지 않는다
+- 1~3문장으로 짧게 말한다
+```
+
+히스토리 변환:
+
+- 이 인물의 발화 → `assistant`(내용 그대로). 다른 참여자 발화 → `user`, `"{이름}: {내용}"`. 연속된 `user`는 줄바꿈으로 합친다
+- 첫 메시지가 `assistant`면 앞에 `user` `"(대화가 시작된다)"`를 넣는다. 마지막이 `assistant`면(같은 인물이 이어 말하게 지정된 경우) `user` `"(이어서 말한다)"`를 붙인다. 발화가 없는 방이면 `user` `"(대화가 시작된다)"` 하나
+- 최근 발화부터 거꾸로 `historyCharBudget`(기본 4000자)·`historyMaxMessages`(기본 30)까지 넣는다. 넣은 발화 ID를 로그에 남긴다
+- 전체 길이 한도는 D-012 "알려진 제약"(Ollama 컨텍스트 길이)에 맞춰 D-002 비교 때 다시 정한다. 그래서 한도 값은 설정으로 둔다
+
+#### 응답 다듬기
+
+1. 앞쪽 이름표 제거: `{name}:`, `{name} :`, `**{name}**:`, `[{name}]` 등 (이름·별칭 모두)
+2. 다른 참여자의 대사가 시작되는 줄(`^\s*(\*\*)?{다른 이름}(\*\*)?\s*:`)부터 잘라 버린다
+3. 앞뒤 공백 정리. 결과가 비면 1회 다시 생성하고, 그래도 비면 오류(`DialogueError('empty_response')`)
+- 원래 출력과 다르면 `raw_content`에 원문을 남긴다(D-010-3)
+- stop 시퀀스는 공급자마다 개수 제한이 달라 쓰지 않는다
+
+#### 화자 고르기
+
+참여 중인(`left_at` 없음) NPC만 대상이다. 순서대로 판단한다.
+
+1. 호출하는 쪽이 지정하면 그 인물(CLI `/who`)
+2. 마지막 발화에 NPC의 이름·별칭이 나오면, 마지막 화자를 뺀 NPC 중 가장 먼저 언급된 인물
+3. 그 밖에는 마지막 화자를 뺀 NPC 중 가장 오래전에 말한 인물(말한 적 없으면 가장 오래된 것으로 본다). 같으면 참여 순서
+- NPC가 1명이고 그 인물이 마지막 화자여도 고른다(사용자와 1:1)
+
+진행 방식:
+
+- 사용자가 있는 방: 사용자가 말하면 NPC가 `npcTurnsPerUserTurn`(기본 1)번 말하고 사용자 입력을 기다린다
+- NPC만 있는 방: `/next [n]`으로 n번 진행한다(기본 1, 최대 10)
+
+#### 파일
+
+| 파일 | 내용 |
+|---|---|
+| `src/persona/types.ts`, `validate.ts` | `PersonaProfile`, JSON 검증 |
+| `src/knowledge/filter.ts` | 공개 범위·기간 거르기 |
+| `src/dialogue/prompt.ts` | 프롬프트 조립 (`buildPrompt`, 결정적, 순수 함수) |
+| `src/dialogue/postprocess.ts` | 응답 다듬기 |
+| `src/dialogue/speaker.ts` | 화자 고르기 (순수 함수) |
+| `src/dialogue/room-service.ts` | 한 턴 진행: 화자 → 프롬프트 → `LLMProvider.chat` → 다듬기 → 발화·로그 저장 |
+| `src/store/types.ts` | `NpcStore` 인터페이스 |
+| `src/store/memory.ts`, `supabase.ts` | 저장소 구현 |
+| `src/config.ts` | 저장소·대화 설정 읽기 (D-012 `loadLLMConfig`와 같은 방식) |
+| `src/cli/*.ts` | CLI 명령 |
+| `supabase/migrations/<시각>_npc_init.sql` | 위 테이블 |
+| `examples/personas/*.json`, `examples/knowledge.json` | 예시 (가상의 인물 2명 이상) |
+
+- 런타임 의존성 `@supabase/supabase-js`를 추가한다(첫 런타임 의존성). `SupabaseStore`만 쓴다
+
+#### CLI
+
+```
+npm run persona -- import <파일.json>   # 새 인물 또는 새 버전
+npm run persona -- list
+npm run knowledge -- import <파일.json>  # 항목 배열
+npm run knowledge -- list
+npm run chat -- new --title <제목> --setting <상황> --npc <slug> [--npc <slug> ...] [--user <이름>]
+npm run chat -- open <roomId>
+npm run chat -- rooms
+```
+
+대화 중 입력: 일반 문장 = 사용자 발화 / `/next [n]` / `/who <이름>` / `/rate good|bad <사유>`(직전 NPC 발화) / `/rate <번호> good|bad <사유>` / `/leave <이름>`·`/join <slug>` / `/quit`. 화면에 각 발화를 `[번호] 이름: 내용`으로 보여 준다.
+
+- `.env`는 CLI 진입점에서 `process.loadEnvFile()`로 읽는다(D-012 "설정")
+
+#### 설정 (`.env.example`에 추가)
+
+| 환경 변수 | 기본값 | 내용 |
+|---|---|---|
+| `NPC_STORE` | `supabase` | `supabase` 또는 `memory`(종료하면 사라짐) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | 없음 | `NPC_STORE=supabase`일 때 필수 (D-013) |
+| `DIALOGUE_TEMPERATURE` | `0.8` | |
+| `DIALOGUE_MAX_TOKENS` | `300` | |
+| `DIALOGUE_HISTORY_CHARS` | `4000` | |
+| `DIALOGUE_HISTORY_MESSAGES` | `30` | |
+| `DIALOGUE_KNOWLEDGE_CHARS` | `1500` | |
+
+#### 테스트 (실제 LLM·DB 없이)
+
+- 프롬프트: 섹션 생략 조건, 히스토리 변환(합치기·시작·이어 말하기), 한도 자르기와 넣은 ID, 같은 입력 → 같은 출력
+- 지식 거르기: 범위 4종, 기간 경계, 글자 수 한도
+- 다듬기: 이름표 형식들, 다른 사람 대사 자르기, 빈 결과
+- 화자: 지정, 이름·별칭 언급, 가장 오래전 화자, 1:1, 나간 참여자 제외
+- 대화 진행: 가짜 `LLMProvider` + `MemoryStore`로 발화·생성 로그·스냅샷 중복 제거·평가 저장
+- 인물 JSON 검증 오류 메시지
+- `SupabaseStore` 통합 테스트는 선택(`NPC_INTEGRATION=1`일 때만)
+
+#### 구현 순서 (Codex 위임 단위)
+
+1. **D-014-A** 마이그레이션 SQL. Claude가 리뷰한 뒤 **사용자 확인을 받고** IDEA WIKI에 적용한다(D-013-4)
+2. **D-014-B** 순수 로직 + `MemoryStore` + 대화 진행 + 테스트 (DB·LLM 없이 완료 가능)
+3. **D-014-C** `SupabaseStore` + CLI + 예시 파일
+
+#### 확인된 사항 (2026-11-30)
+
+- **Data API에 `npc` 스키마를 노출한다**(D-013-5 승인, D-013-2 유지). 노출은 대시보드 설정이라 사용자가 한다. D-014-C에서 `SupabaseStore`를 실제로 붙이기 직전에 요청한다. 마이그레이션(D-014-A)에는 `service_role`에 `npc` 사용 권한을 주고 `anon`·`authenticated` 권한은 회수하는 SQL을 넣는다
+- **행동 묘사는 `*별표*`로 쓴다.** 채팅앱(`../idea`)에서 별표 관례는 찾지 못했다. 연동(D-003) 때 다르면 `prompt_format` 버전을 올려 바꾼다
 
 ## 요구사항 (2026-11-30 사용자 정리)
 
