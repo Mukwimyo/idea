@@ -722,6 +722,98 @@ npm run memory -- forget <id>           # 보관(archived_at)
 - 요약 대상 발화가 많을 때(오래 쓴 방) 한 번에 넣을 수 있는 양 — Ollama 컨텍스트 길이(D-012 "알려진 제약")와 함께 D-015-C 시험에서 정한다
 - 사용자는 이름(`user_name`)으로만 구분한다. 같은 이름을 다른 사람이 쓰면 같은 사람으로 기억한다. 채팅앱 연동(D-003) 때 사용자 ID로 바꾼다
 
+### D-016 관리자 GUI 1차: 인물 보기 + 대화 지켜보기 — 확정 (2026-11-30, 사용자: "관리자 GUI 먼저 (추천)", "gui는 라이트/다크 테마 옵션을 적용시켜 줘")
+
+구분: **신규** (D-008 관리자 페이지의 첫 구현). 인물 설정·`relationships`·대화 기록은 D-014·D-015에 이미 있고, 이번에는 그것을 화면에 보여 준다.
+
+#### 범위
+
+- 포함: R-007(캐릭터 목록·관계·프로필 페이지), R-008(대화 지켜보기), 라이트/다크 테마 선택
+- 제외(나중에 별도 ID로): 날씨·세계 상태(R-009, 자율 행동과 함께 설계), 이벤트 발생(R-002), 인물 편집(R-003), 평가 입력(R-005), GUI에서 대화 진행(`/next`·사용자 발화), 로그인
+- **1차는 읽기 전용이다.** 대화 진행은 지금처럼 CLI가 하고, GUI는 지켜본다. 나중에 자율 행동(D-004 3단계)이 대화를 진행하면 GUI는 그대로 지켜보는 화면이 된다
+
+#### 결정
+
+1. **구조는 "로컬 API 서버 + React 페이지"다.** 브라우저는 DB를 직접 부르지 않는다(D-013-2). 서버는 이 프로젝트의 Node 코드로 `NpcStore`를 그대로 쓰고, service role 키는 서버에만 있다
+2. **API 서버는 Node 내장 `http`로 만든다.** 런타임 의존성을 늘리지 않는다. `127.0.0.1`에만 연다. 요청의 `Host`가 `localhost:<포트>`·`127.0.0.1:<포트>`가 아니면 403으로 거절한다(DNS 리바인딩 방지). 1차는 `GET`만 받는다(그 밖은 405). CORS 헤더는 보내지 않는다
+3. **페이지는 React + Vite**(D-008). 같은 저장소의 `web/`에 두고 `package.json`은 하나로 쓴다(두 PC에서 `npm ci` 한 번). 라우터·UI 라이브러리는 쓰지 않는다: 주소는 해시(`#/personas/<slug>`), 스타일은 직접 쓴 CSS
+4. **실시간은 폴링이다.** 열린 대화방 화면이 2초마다 `?after=<마지막 ID>`로 새 발화만 받는다. Supabase Realtime은 브라우저가 DB에 붙어야 해서 쓰지 않는다. 탭이 보이지 않으면(`document.hidden`) 멈춘다
+5. **관계도는 SVG로 직접 그린다.** 인물을 원 위에 같은 간격으로 놓고, `relationships`를 방향 있는 화살표로 잇는다(A→B: A가 B를 어떻게 보는지). 선이나 인물을 누르면 설명을 보여 준다. 아래에 같은 내용을 표로도 둔다. 없는 slug를 가리키는 관계는 표에만 "알 수 없는 인물"로 표시한다
+6. **테마는 시스템/라이트/다크 세 가지다.** 기본은 시스템(`prefers-color-scheme`). 상단 막대의 선택으로 바꾸고 `localStorage`(`npc-admin-theme`)에 저장한다. 색은 CSS 변수(`:root`)로 정의하고 `<html data-theme="light|dark">`로 덮어쓴다. 페이지가 그려지기 전에 테마를 적용해 깜빡임을 막는다(`index.html`의 작은 인라인 스크립트). `localStorage`를 못 쓰면 시스템으로 둔다
+
+#### API (`/api`, 응답은 JSON, 오류는 `{ "error": "한국어 메시지" }`)
+
+메시지 ID는 bigint이므로 JSON에서는 문자열로 보낸다.
+
+| 경로 | 내용 |
+|---|---|
+| `GET /api/personas` | 보관하지 않은 인물 목록: `slug`, `name`, `summary`, `region`, `affiliations`, `version` |
+| `GET /api/personas/:slug` | 현재 버전 프로필 전체 + `version`·`updated_at`, 관계(상대 이름을 붙여서. 모르는 slug면 `name: null`), 이 인물을 가리키는 관계(받은 관계), 참여한 대화방 목록(최근순), 보관하지 않은 기억(최근순, `content`·`about`·`room_id`·`created_at`). 없으면 404 |
+| `GET /api/relations` | 관계도용: `nodes`(slug·name), `edges`(from·to·description). `to`가 없는 인물이면 `missing: true` |
+| `GET /api/rooms` | 대화방 목록(최근순): `id`, `title`, `setting`, `created_at`, `closed_at`, 참여자 이름 목록 |
+| `GET /api/rooms/:id` | 방 정보 + 참여자(이름, NPC면 slug, `joined_at`·`left_at`). 없으면 404 |
+| `GET /api/rooms/:id/messages?after=<id>` | 발화 목록(ID 오름차순): `id`, `speaker`(이름), `slug`(NPC면), `content`, `created_at`. `after`가 있으면 그보다 큰 ID만. `after`가 정수가 아니면 400 |
+
+- 저장소 변경: `NpcStore.listMessages(roomId, options?: { afterId?: MessageId })`를 추가해 두 구현(`MemoryStore`, `SupabaseStore`)이 `id > afterId`만 돌려준다. 기존 호출은 그대로 동작한다
+- 인물이 참여한 대화방은 방마다 `listParticipants`를 불러 찾는다(방이 수십 개 수준이라 충분. 많아지면 저장소 메서드를 추가한다)
+- 이름은 인물의 **현재** 버전 이름을 쓴다(대화방 참여자는 `listParticipants`가 주는 버전 이름)
+
+#### 화면 (UI 문구 한국어)
+
+- 상단 막대: 제목 "NPC 관리자", 메뉴(인물 / 관계도 / 대화방), 테마 선택(시스템·라이트·다크)
+- 인물 목록 `#/personas`(첫 화면): 카드 목록(이름, 한 줄 소개, 지역, 소속). 누르면 프로필
+- 프로필 `#/personas/<slug>`: 소개·지역·소속·성격·말투·배경·관심사·예시 대사, 관계(보낸·받은, 상대 이름은 링크), 참여한 대화방(링크), 기억 목록
+- 관계도 `#/relations`
+- 대화방 목록 `#/rooms` → 대화방 `#/rooms/<id>`: 상단에 방 제목·상황·참여자(나간 사람은 흐리게), 아래에 발화 목록. 새 발화가 오면 맨 아래에 붙이고, 사용자가 맨 아래를 보고 있을 때만 자동으로 내린다. 상태 표시("지켜보는 중"/"연결 끊김 — 다시 시도 중")
+- 폭 좁은 화면(휴대폰)에서도 가로 스크롤 없이 보이게 한다
+
+#### 파일
+
+| 파일 | 내용 |
+|---|---|
+| `src/admin/api.ts` | 요청 → 응답 처리(순수에 가깝게: `NpcStore`를 받아 `{ status, body }`를 돌려준다). 테스트 대상 |
+| `src/admin/server.ts` | `http` 서버, `Host` 검사, `/api/*`는 `api.ts`로, 그 밖은 `dist/web`의 정적 파일(없는 경로는 `index.html`). `dist/web`이 없으면 "먼저 `npm run web:build`" 안내 문구 |
+| `src/admin/main.ts` | 진입점: `.env` 읽기(`runCliWithConfig`와 같은 방식), 저장소 만들기, 서버 시작, 주소 출력 |
+| `web/index.html`, `web/src/*.tsx`, `web/src/*.css` | 페이지 |
+| `web/src/theme.ts` | 테마 읽기·저장·적용 (순수 함수 부분은 테스트) |
+| `web/src/relations-layout.ts` | 관계도 좌표 계산(순수 함수, 테스트) |
+| `web/vite.config.ts`, `web/tsconfig.json` | Vite 설정(개발 서버의 `/api`를 API 서버로 프록시, 빌드 출력 `dist/web`), DOM·JSX용 tsconfig |
+
+#### 실행
+
+```
+npm run admin       # API 서버 + 빌드된 페이지 (http://127.0.0.1:5174)
+npm run web:build   # 페이지 빌드 → dist/web
+npm run web:dev     # 페이지 개발 서버(5173, /api는 5174로 프록시). admin과 함께 띄운다
+```
+
+- `npm run build`는 서버 빌드(tsc)와 `web:build`를 모두 한다. `npm run typecheck`는 루트와 `web/` tsconfig를 모두 검사한다. 린트·포맷·테스트 대상에 `web/`을 넣는다
+- 의존성: `react`, `react-dom`(dependencies), `vite`, `@vitejs/plugin-react`, `@types/react`, `@types/react-dom`(devDependencies)
+
+#### 설정 (`.env.example`에 추가)
+
+| 환경 변수 | 기본값 | 내용 |
+|---|---|---|
+| `ADMIN_PORT` | `5174` | API 서버 포트. 1~65535 정수 |
+
+#### 테스트 (실제 DB·LLM 없이)
+
+- `api.ts`: `MemoryStore`에 인물 2명(서로 관계, 모르는 slug 관계 1개)·대화방·발화·기억을 넣고 각 경로의 응답 형태, 404·400·405, 메시지 ID가 문자열, `after` 거르기, 보관한 인물·기억 제외
+- `server.ts`: 포트 0으로 띄워 `fetch` — 잘못된 `Host`는 403, `/api/personas` 200, 정적 파일 없을 때 안내
+- 두 저장소의 `listMessages` `afterId`(Supabase는 기존 방식대로 쿼리 빌더 흉내로)
+- `theme.ts`(저장 값 읽기: 이상한 값·예외 → 시스템), `relations-layout.ts`(인물 수별 좌표, 0·1명)
+- 화면 컴포넌트 테스트는 하지 않는다(의존성 추가를 피함). 대신 Claude가 리뷰 때 실제로 띄워 본다
+
+#### 구현 순서 (Codex 위임 단위)
+
+1. **D-016-A** `listMessages` `afterId` + `src/admin/*` + `ADMIN_PORT` 설정 + 테스트. 페이지 없이 `curl`로 확인 가능
+2. **D-016-B** `web/` 페이지 + 테마 + 빌드·검사 스크립트 연결 + 테스트
+
+#### 알려진 제약
+
+- 폴링 간격(2초)만큼 늦게 보인다
+- 인증이 없다. 로컬(`127.0.0.1`)에서만 열기 때문에 같은 PC 사용자만 볼 수 있다는 전제다
+
 ## 요구사항 (2026-11-30 사용자 정리)
 
 사용자가 직접 정리한 요구사항이다.
