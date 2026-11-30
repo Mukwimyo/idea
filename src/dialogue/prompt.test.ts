@@ -86,7 +86,7 @@ describe('buildPrompt', () => {
 
   it('시작과 이어 말하기를 넣고 연속 사용자 메시지를 합친다', () => {
     const result = buildPrompt(input);
-    expect(result.prompt_format).toBe('v1');
+    expect(result.prompt_format).toBe('v2');
     expect(result.messages.slice(1)).toEqual([
       { role: 'user', content: '(대화가 시작된다)' },
       { role: 'assistant', content: ' 먼저 왔어. ' },

@@ -78,7 +78,7 @@ const scenes: Scene[] = [
   },
 ];
 
-const foreignScript = /[぀-ヿ一-鿿]/;
+const foreignScript = /[぀-ヿ一-鿿]|[A-Za-z]{2,}/; // 일본 문자·한자·영어 단어
 
 function parseModel(arg: string): { model: string; effort?: ReasoningEffort } {
   const [model = '', effort] = arg.split('@');
@@ -118,7 +118,7 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
         `${generation.latency_ms}ms`,
         generation.finish_reason !== 'stop' ? `종료:${generation.finish_reason}` : '',
         generation.raw_content !== null ? '다듬음' : '',
-        foreignScript.test(message.content) ? '⚠외국문자' : '',
+        foreignScript.test(message.content) ? '⚠외국어' : '',
       ].filter(Boolean);
       stats.turns++;
       stats.latency.push(generation.latency_ms);
@@ -169,7 +169,7 @@ try {
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const report: string[] = [`# 모델 비교 결과 ${stamp}`, '', `반복: ${runs}회`, ''];
 const summary: string[] = [
-  '| 모델 | 발화 | 응답 중앙값 | 다듬음 | 외국 문자 | 길이 잘림 | 실패 |',
+  '| 모델 | 발화 | 응답 중앙값 | 다듬음 | 외국어 | 길이 잘림 | 실패 |',
   '|---|---|---|---|---|---|---|',
 ];
 for (const arg of positionals) {
