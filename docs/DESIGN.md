@@ -424,6 +424,10 @@ npm run chat -- rooms
 - `NpcStore.saveGeneratedTurn`은 발화·스냅샷·생성 로그(·평가)를 한 번에 저장하고, `expectedLastMessageId`로 그사이 다른 발화가 끼어들지 않았는지 확인한다
 - **D-014-C에서 할 일**: Data API는 여러 테이블 쓰기를 한 트랜잭션으로 묶지 못하므로, `saveGeneratedTurn`은 `npc` 스키마의 SQL 함수(RPC)로 구현한다(새 마이그레이션, 적용 전 사용자 확인). `messages.id`(bigint)는 JSON 숫자로 오므로 `bigint`로 바꿔 쓴다
 
+- **D-014-C 구현 메모**: 원자적 저장은 `npc.save_generated_turn`·`npc.add_message`·`npc.save_persona_version` 함수(`20261130040000_npc_save_turn.sql`)로 한다. 사용자 발화도 같은 방 잠금을 써서 생성 중 끼어든 발화를 감지한다. 인물 slug는 가져온 파일 이름에서 얻는다. `/who <이름>`은 그 인물의 발화를 바로 한 번 생성한다
+- **메모리 모드 자동 불러오기** (Claude 추가): `NPC_STORE=memory`면 `chat`이 시작할 때 `examples/`와 `data/`의 `personas/*.json`, `knowledge.json`을 읽어 넣는다(`data/`가 나중이라 같은 slug면 새 버전). 메모리 저장소는 실행마다 비어 있어서, 이게 없으면 DB 없이 대화할 수 없다(D-002 비교에 필요)
+- **검증 한계**: PGlite는 plpgsql `raise exception`을 처리하지 못해(WASM 오류), RPC의 오류 경로(끼어들기, 해시 충돌, 인물 버전 불일치)는 로컬에서 실행해 보지 못했다. 정상 경로·스냅샷 재사용·권한 거부는 확인했다. 오류 경로는 실제 DB 적용 뒤 롤백되는 트랜잭션으로 확인한다
+
 #### 확인된 사항 (2026-11-30)
 
 - **Data API에 `npc` 스키마를 노출한다**(D-013-5 승인, D-013-2 유지). 노출은 대시보드 설정이라 사용자가 한다. D-014-C에서 `SupabaseStore`를 실제로 붙이기 직전에 요청한다. 마이그레이션(D-014-A)에는 `service_role`에 `npc` 사용 권한을 주고 `anon`·`authenticated` 권한은 회수하는 SQL을 넣는다
