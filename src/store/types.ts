@@ -135,7 +135,7 @@ export interface NpcStore {
   listParticipants(roomId: string): Promise<DialogueParticipant[]>;
   addMessage(input: NewMessage): Promise<Message>;
   /** ID 오름차순으로 반환한다. */
-  listMessages(roomId: string): Promise<Message[]>;
+  listMessages(roomId: string, options?: { afterId?: MessageId }): Promise<Message[]>;
   /** 마지막 발화가 그대로인 경우에만 스냅샷, 발화, 생성 로그 및 선택적 평가를 함께 저장한다. */
   saveGeneratedTurn(input: GeneratedTurn): Promise<SavedTurn>;
   getGeneration(messageId: MessageId): Promise<Generation | undefined>;

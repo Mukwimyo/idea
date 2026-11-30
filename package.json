@@ -20,7 +20,8 @@
     "persona": "tsx src/cli/persona.ts",
     "knowledge": "tsx src/cli/knowledge.ts",
     "memory": "tsx src/cli/memory.ts",
-    "chat": "tsx src/cli/chat.ts"
+    "chat": "tsx src/cli/chat.ts",
+    "admin": "tsx src/admin/main.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

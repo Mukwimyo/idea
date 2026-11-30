@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadNpcConfig } from './config.js';
+import { loadAdminPort, loadNpcConfig } from './config.js';
 
 const memoryDefaults = {
   enabled: true,
@@ -12,6 +12,18 @@ const memoryDefaults = {
   maxItems: 5,
   halfLifeHours: 72,
 };
+
+describe('loadAdminPort', () => {
+  it('관리자 포트의 기본값과 양쪽 경계값을 읽는다', () => {
+    expect(loadAdminPort({})).toBe(5174);
+    expect(loadAdminPort({ ADMIN_PORT: '1' })).toBe(1);
+    expect(loadAdminPort({ ADMIN_PORT: '65535' })).toBe(65535);
+  });
+
+  it.each(['', '0', '-1', '5174.5', '65536', 'Infinity'])('%s을 거부한다', (port) => {
+    expect(() => loadAdminPort({ ADMIN_PORT: port })).toThrow('ADMIN_PORT');
+  });
+});
 
 describe('loadNpcConfig', () => {
   it('D-014와 D-015 기본값을 사용한다', () => {

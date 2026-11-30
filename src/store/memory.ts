@@ -188,8 +188,14 @@ export class MemoryStore implements NpcStore {
     return structuredClone(message);
   }
 
-  async listMessages(roomId: string): Promise<Message[]> {
-    return structuredClone(this.#roomMessages.get(roomId) ?? []);
+  async listMessages(
+    roomId: string,
+    { afterId }: { afterId?: MessageId } = {},
+  ): Promise<Message[]> {
+    const messages = this.#roomMessages.get(roomId) ?? [];
+    return structuredClone(
+      afterId === undefined ? messages : messages.filter((message) => message.id > afterId),
+    );
   }
 
   async saveGeneratedTurn(input: GeneratedTurn): Promise<SavedTurn> {

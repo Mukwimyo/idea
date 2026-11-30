@@ -312,17 +312,21 @@ export class SupabaseStore implements NpcStore {
     );
   }
 
-  async listMessages(roomId: string): Promise<Message[]> {
-    const rows = await list<DbMessage>(
-      (start, end) =>
-        this.#client
-          .from('messages')
-          .select(messageColumns, { count: 'exact' })
-          .eq('room_id', roomId)
-          .order('id')
-          .range(start, end),
-      '발화 목록 조회',
-    );
+  async listMessages(
+    roomId: string,
+    { afterId }: { afterId?: MessageId } = {},
+  ): Promise<Message[]> {
+    // PostgreSQL bigint 범위를 벗어난 커서는 비교 결과가 이미 정해져 있다.
+    if (afterId !== undefined && afterId > 9223372036854775807n) return [];
+    const cursor =
+      afterId !== undefined && afterId >= -9223372036854775808n ? afterId.toString() : undefined;
+    const rows = await list<DbMessage>((start, end) => {
+      const query = this.#client
+        .from('messages')
+        .select(messageColumns, { count: 'exact' })
+        .eq('room_id', roomId);
+      return (cursor === undefined ? query : query.gt('id', cursor)).order('id').range(start, end);
+    }, '발화 목록 조회');
     return rows.map(decodeMessage);
   }
 

@@ -75,3 +75,9 @@ export function loadNpcConfig(env: Record<string, string | undefined> = process.
     },
   };
 }
+
+export function loadAdminPort(env: Record<string, string | undefined> = process.env): number {
+  const port = readNumber(env, 'ADMIN_PORT', 5174, 'positive-integer');
+  if (port > 65535) throw new Error('ADMIN_PORT에 1~65535 사이의 정수를 입력해야 합니다.');
+  return port;
+}
