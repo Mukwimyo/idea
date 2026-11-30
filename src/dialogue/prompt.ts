@@ -23,13 +23,15 @@ export interface PromptInput {
   history: readonly Message[];
   limits: Pick<DialogueConfig, 'historyCharBudget' | 'historyMaxMessages'>;
   memory?: { items: readonly MemoryCandidate[]; now: Date };
+  /** 관계 설정이 있지만 지금 자리에 없는 인물 (D-017 v10) */
+  acquaintances?: readonly { name: string; description: string }[];
 }
 
 export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
   memoryIds: string[];
-  prompt_format: 'v9';
+  prompt_format: 'v10';
 }
 
 /** 프롬프트용 지식 줄. 비공개 지식은 말하는 인물만 받으므로 비밀 표시를 붙인다 */
@@ -84,6 +86,14 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
     people.length
       ? `[함께 있는 사람] (— 뒤는 ${name}의 속마음이다. 그대로 입 밖에 내지 않는다)\n${people.join('\n')}`
       : '[함께 있는 사람]',
+  );
+  if (input.acquaintances?.length) {
+    lines.push(
+      `[아는 사람] (지금 자리에 없다. — 뒤는 ${name}의 속마음이다)`,
+      ...input.acquaintances.map(({ name: other, description }) => `${other} — ${description}`),
+    );
+  }
+  lines.push(
     '[규칙]',
     `- 역극 속 ${name}의 대사 한 번만 쓴다. 다른 사람의 대사, 이름표("${name}:"), 대사를 감싸는 따옴표는 쓰지 않는다`,
     '- 대사는 1~2문장. 행동이나 표정은 *별표* 안에 한 번만 짧게 쓴다(없어도 된다)',
@@ -138,8 +148,13 @@ export function buildPromptHistory(
       dialogue.push(message);
     }
   }
-  if (dialogue.at(-1)?.role === 'assistant') {
-    dialogue.push({ role: 'user', content: '(이어서 말한다)' });
+  // 직전 발화가 NPC(자기 또는 다른 NPC)면 진전 지시를 맨 끝에 둔다. 사용자 발화 뒤에는 붙이지 않는다 (D-017 v10)
+  const newest = newestFirst[0] && participants.get(newestFirst[0].participant_id);
+  const last = dialogue.at(-1);
+  if (last?.role === 'assistant') {
+    dialogue.push({ role: 'user', content: continueCue });
+  } else if (last && newest?.persona_id) {
+    last.content += `\n${continueCue}`;
   }
   if (dialogue[0]?.role !== 'user') {
     const { name } = speaker.persona.version.profile;
@@ -151,6 +166,9 @@ export function buildPromptHistory(
 
   return { dialogue, historyMessageIds: ids.reverse() };
 }
+
+const continueCue =
+  '(이어서 말한다. 1~2문장으로 짧게. 앞에서 한 말을 되풀이하지 말고 대화를 한 걸음 진전시킨다. 자리에 없는 사람을 새로 끌어들이지 않는다)';
 
 export function buildPrompt(
   input: PromptInput,
@@ -164,6 +182,6 @@ export function buildPrompt(
     messages: [buildSystemMessage(memory ? { ...input, memory } : input), ...history.dialogue],
     historyMessageIds: history.historyMessageIds,
     memoryIds: memory?.items.flatMap(({ source, id }) => (source === 'memory' ? [id] : [])) ?? [],
-    prompt_format: 'v9',
+    prompt_format: 'v10',
   };
 }

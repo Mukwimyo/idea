@@ -155,7 +155,7 @@ describe('buildPrompt', () => {
 
   it('시작과 이어 말하기를 넣고 연속 사용자 메시지를 합친다', () => {
     const result = buildPrompt(input);
-    expect(result.prompt_format).toBe('v9');
+    expect(result.prompt_format).toBe('v10');
     expect(result.messages.slice(1)).toEqual([
       {
         role: 'user',
@@ -164,9 +164,38 @@ describe('buildPrompt', () => {
       { role: 'assistant', content: ' 먼저 왔어. ' },
       { role: 'user', content: '모라: 안녕.\n떠난 사람: 갈게.\n손님: 출발할까?' },
       { role: 'assistant', content: '*끄덕인다*' },
-      { role: 'user', content: '(이어서 말한다)' },
+      {
+        role: 'user',
+        content:
+          '(이어서 말한다. 1~2문장으로 짧게. 앞에서 한 말을 되풀이하지 말고 대화를 한 걸음 진전시킨다. 자리에 없는 사람을 새로 끌어들이지 않는다)',
+      },
     ]);
     expect(result.historyMessageIds).toEqual([1n, 2n, 3n, 4n, 5n]);
+  });
+
+  it('직전 발화가 다른 NPC면 진전 지시를 붙이고, 사용자면 붙이지 않는다', () => {
+    const [first, second, third, fourth] = input.history;
+    if (!first || !second || !third || !fourth) throw new Error('테스트 발화가 없습니다.');
+    const afterNpc = buildPrompt({ ...input, history: [first, second] }).messages.at(-1);
+    expect(afterNpc?.content).toBe(
+      '모라: 안녕.\n(이어서 말한다. 1~2문장으로 짧게. 앞에서 한 말을 되풀이하지 말고 대화를 한 걸음 진전시킨다. 자리에 없는 사람을 새로 끌어들이지 않는다)',
+    );
+    const afterUser = buildPrompt({
+      ...input,
+      history: [first, second, third, fourth],
+    }).messages.at(-1);
+    expect(afterUser?.content).toBe('모라: 안녕.\n떠난 사람: 갈게.\n손님: 출발할까?');
+  });
+
+  it('자리에 없는 아는 사람을 [아는 사람]으로 넣는다', () => {
+    const system = buildPrompt({
+      ...input,
+      acquaintances: [{ name: '유리', description: '옛 동료' }],
+    }).messages[0].content;
+    expect(system).toContain(
+      '[아는 사람] (지금 자리에 없다. — 뒤는 해진의 속마음이다)\n유리 — 옛 동료\n[규칙]',
+    );
+    expect(buildPrompt(input).messages[0].content).not.toContain('[아는 사람]');
   });
 
   it('빈 히스토리에는 시작 메시지 하나를 넣는다', () => {

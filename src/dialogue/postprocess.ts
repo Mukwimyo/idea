@@ -41,6 +41,27 @@ function leadingParensToActions(text: string): string {
     .trimEnd();
 }
 
+/**
+ * 자기 이름으로 시작하는 3인칭 해설 + 따옴표 대사("복례가 혀를 찬다. "그게 뭐여."")를
+ * *해설* 대사 형식으로 바꾼다. 별표가 이미 있거나 따옴표 대사가 없으면 그대로 둔다 (D-017)
+ */
+function narrationToActions(text: string, speaker: string): string {
+  if (!speaker || text.includes('*')) return text;
+  if (!new RegExp(`^(?:${speaker})(?:[이가은는도의]|,|\\s)`).test(text)) return text;
+  const parts = text.split(/["“”]/);
+  if (parts.length < 3 || parts.length % 2 === 0) return text;
+  // 닫는 따옴표 바로 뒤에 글자가 붙으면("좋아"라고) 대사가 아니라 인용이다
+  if (parts.some((part, index) => index % 2 === 0 && index > 0 && /^\S/.test(part))) return text;
+  return parts
+    .map((part, index) => {
+      const trimmed = part.trim();
+      if (!trimmed) return '';
+      return index % 2 === 0 ? `*${trimmed}*` : trimmed;
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** 상담원식 끝인사·도움 제안 문장 */
 const serviceClosing =
   /도움이?\s*(더\s*)?필요하(신가요|시면|세요)|궁금한\s*(점|것)이?\s*(있으|더|생기)|다른\s*질문|추가로\s*(궁금|필요|도움)/;
@@ -112,7 +133,10 @@ export function postprocessResponse(
   return stripServiceClosing(
     normalizeActions(
       leadingParensToActions(
-        unwrapQuotes((cutoff < 0 ? response : response.slice(0, cutoff)).trim()),
+        narrationToActions(
+          unwrapQuotes((cutoff < 0 ? response : response.slice(0, cutoff)).trim()),
+          speaker,
+        ),
       ),
     ),
   );
