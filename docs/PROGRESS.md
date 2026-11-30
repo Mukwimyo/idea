@@ -15,12 +15,12 @@
 - PR #9 (D-014-C Supabase 저장소·CLI·예시): 병합됨. RPC 마이그레이션 `npc_save_turn` **IDEA WIKI 적용 완료**(2026-11-30, 사용자 승인). 오류 경로 6가지를 롤백 트랜잭션으로 확인
 - **Supabase 실제 연결 완료** (2026-11-30): 사용자가 Data API에 `npc` 노출, `.env` 작성. 예시 인물 2명·지식 4개를 DB에 넣음. `qwen3:8b`로 실제 대화·저장 확인(시험 대화방 3개 남아 있음)
 - D-012 추가: 생각 분량 옵션 `LLM_REASONING_EFFORT` (qwen3용)
-- 3060 PC Ollama: `D:\Ollamapp`에 설치, 모델 `D:\Ollama\models`. 설치 직후 앱이 서버를 못 띄워서 `ollama serve`를 직접 실행 중. 재부팅 후 앱이 D 경로로 서버를 띄우는지 확인 필요
+- 3060 PC Ollama: `D:\Ollama\app`에 설치, 모델 `D:\Ollama\models`. 설치 직후 앱이 서버를 못 띄워서 `ollama serve`를 직접 실행 중. 재부팅 후 앱이 D 경로로 서버를 띄우는지 확인 필요
 - 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/cli/`, `src/config.ts`. 단위 테스트 125개. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
 
 ## 다음 작업
 
-1. **D-002 후보 모델 비교** (계획: `docs/MODEL_EVAL.md`, 메모리 모드로 가능): 한국어 역극용 7~9B 모델 2~3개를 같은 프롬프트로 비교 (D-012 `listModels`·`chat` 사용). 3060 PC: Ollama를 `D:\Ollama`에 설치, 모델 저장 위치는 `OLLAMA_MODELS=D:\Ollama\models` (C 드라이브 사용 금지, 사용자 지시)
+1. **D-002 후보 모델 비교** — 1차 비교 완료(`docs/MODEL_EVAL.md`, 잠정: EXAONE 우세·라이선스 확인 필요). 사용자 선택 대기 → 3회 반복·5060 확인 → (계획: `docs/MODEL_EVAL.md`, 메모리 모드로 가능): 한국어 역극용 7~9B 모델 2~3개를 같은 프롬프트로 비교 (D-012 `listModels`·`chat` 사용). 3060 PC: Ollama를 `D:\Ollama`에 설치, 모델 저장 위치는 `OLLAMA_MODELS=D:\Ollama\models` (C 드라이브 사용 금지, 사용자 지시)
 
 ## 협업 모델 (2026-11-30 사용자 지시)
 
@@ -30,7 +30,7 @@
 
 ## 사용자 확인 대기
 
-- 없음
+- D-002: 1차 비교 원문(`data/model-eval/2026-11-30T02-46-43.md`)을 보고 모델 선택
 
 ## 참고 (작업 환경)
 
