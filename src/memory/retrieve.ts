@@ -111,9 +111,9 @@ export function formatMemoryLine(memory: MemoryCandidate, now: Date): string {
   const content = memory.content.replace(/(?<!\d)(\d{1,2})월 (\d{1,2})일/g, (date, month, day) => {
     const offset = (nearestDate(Number(month), Number(day), created) - today) / calendarDayMs;
     const relative = relativeDates[offset + 2];
-    return relative ? `${date}(${relative})` : date;
+    return relative ? `${relative}(${date})` : date;
   });
-  return `- (${age} 일) ${content}`;
+  return `- ${content} (${age} 대화에서)`;
 }
 
 export function compareMemoryAge(a: MemoryCandidate, b: MemoryCandidate): number {

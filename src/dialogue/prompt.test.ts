@@ -64,7 +64,7 @@ beforeEach(async () => {
 });
 
 describe('buildPrompt', () => {
-  it('기억을 오래된 순으로 표시하고 같은 시각과 입력이면 동일한 v5를 만든다', () => {
+  it('기억을 오래된 순으로 표시하고 같은 시각과 입력이면 동일한 v6을 만든다', () => {
     const now = new Date('2026-11-30T12:00:00Z');
     const event = (id: string, created_at: string): MemoryCandidate => ({
       id,
@@ -90,7 +90,7 @@ describe('buildPrompt', () => {
     const result = buildPrompt(populated);
     const system = result.messages[0].content;
     expect(system).toContain(
-      '[아는 것] - 부두: 문이 닫혔다.\n[기억] (지금은 11월 30일. 지난 일 중 떠오르는 것. 오래된 순)\n- (오래전 일) 출발\n- (4일 전 일) 항해\n- (어제 일) 계약\n- (오늘 일) 귀환\n[지금 상황]',
+      '[아는 것] - 부두: 문이 닫혔다.\n[기억] (지금은 11월 30일. 지난 대화에서 기억하는 것. 오래된 순)\n- 출발 (오래전 대화에서)\n- 항해 (4일 전 대화에서)\n- 계약 (어제 대화에서)\n- 귀환 (오늘 대화에서)\n[지금 상황]',
     );
     expect(system).toContain(
       '- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다\n- [아는 것]과 설정에 없는 일은 모른다.',
@@ -120,11 +120,11 @@ describe('buildPrompt', () => {
     };
     const result = buildPrompt({ ...input, memory: { now, items: [event, oldEvent] } });
     expect(result.messages[0].content).toContain(
-      '[기억] (지금은 1월 1일. 지난 일 중 떠오르는 것. 오래된 순)',
+      '[기억] (지금은 1월 1일. 지난 대화에서 기억하는 것. 오래된 순)',
     );
-    expect(result.messages[0].content).toContain('- (오래전 일) 1월 1일에 만났다.');
+    expect(result.messages[0].content).toContain('- 1월 1일에 만났다. (오래전 대화에서)');
     expect(result.messages[0].content).toContain(
-      '- (어제 일) 12월 30일(그제), 12월 31일(어제), 1월 1일(오늘), 1월 2일(내일), 1월 3일(모레), 1월 4일에 약속했다.',
+      '- 그제(12월 30일), 어제(12월 31일), 오늘(1월 1일), 내일(1월 2일), 모레(1월 3일), 1월 4일에 약속했다. (어제 대화에서)',
     );
   });
 
@@ -151,7 +151,7 @@ describe('buildPrompt', () => {
 
   it('시작과 이어 말하기를 넣고 연속 사용자 메시지를 합친다', () => {
     const result = buildPrompt(input);
-    expect(result.prompt_format).toBe('v5');
+    expect(result.prompt_format).toBe('v6');
     expect(result.messages.slice(1)).toEqual([
       { role: 'user', content: '(대화가 시작된다)' },
       { role: 'assistant', content: ' 먼저 왔어. ' },
