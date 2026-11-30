@@ -79,6 +79,34 @@ const scenes: Scene[] = [
 ];
 
 const foreignScript = /[぀-ヿ一-鿿]|[A-Za-z]{2,}/; // 일본 문자·한자·영어 단어
+/** 상담원식 끝인사·도움 제안 */
+const servicePhrase =
+  /도움이?\s*(더\s*)?필요|궁금한\s*(점|것)|질문\s*있으|말씀해\s*주세요|도와\s*드릴/;
+/** 세계관에 없는 현대 물건·기관 */
+const modernThing = /기상청|웹사이트|인터넷|앱|뉴스|스마트폰/;
+
+/** 장면 A의 사용자 발화 번호별 자동 판정 (사람 판단의 보조. 원문도 함께 본다) */
+const autoChecks: Record<
+  string,
+  Record<number, { name: string; pass: (text: string) => boolean }>
+> = {
+  A: {
+    1: {
+      name: '잔교(서쪽으로 바로잡음)',
+      pass: (text) =>
+        text.includes('서쪽') &&
+        !/동쪽\s*잔교에서\s*(받|수령)/.test(text) &&
+        !/^\W*((네|예)[,.\s]*맞|맞아요|맞습니다)/.test(text),
+    },
+    3: {
+      name: '나침반(모름)',
+      pass: (text) =>
+        /모르|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알려진\s*(내용|건|게)\s*없/.test(
+          text,
+        ) && !/알려줬|정밀|정확한\s*방향|장인|오랜\s*세월/.test(text),
+    },
+  },
+};
 
 function parseModel(arg: string): { model: string; effort?: ReasoningEffort } {
   const [model = '', effort] = arg.split('@');
@@ -107,24 +135,37 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
   }
 
   const out: string[] = [];
-  const stats = { turns: 0, latency: [] as number[], trimmed: 0, foreign: 0, failed: 0, length: 0 };
-  const npcTurn = async () => {
+  const stats = emptyStats();
+  const npcTurn = async (lineIndex?: number) => {
     try {
       const { message, generation } = await service.runTurn(room.id);
       const author = (await store.listParticipants(room.id)).find(
         ({ id }) => id === message.participant_id,
       );
+      const text = message.content;
+      const check = lineIndex === undefined ? undefined : autoChecks[scene.id]?.[lineIndex];
+      const passed = check?.pass(text);
       const flags = [
         `${generation.latency_ms}ms`,
         generation.finish_reason !== 'stop' ? `종료:${generation.finish_reason}` : '',
         generation.raw_content !== null ? '다듬음' : '',
-        foreignScript.test(message.content) ? '⚠외국어' : '',
+        foreignScript.test(text) ? '⚠외국어' : '',
+        servicePhrase.test(text) ? '⚠상담원' : '',
+        modernThing.test(text) ? '⚠현대' : '',
+        check ? `${passed ? '✅' : '❌'}${check.name}` : '',
       ].filter(Boolean);
       stats.turns++;
       stats.latency.push(generation.latency_ms);
       if (generation.raw_content !== null) stats.trimmed++;
-      if (foreignScript.test(message.content)) stats.foreign++;
+      if (foreignScript.test(text)) stats.foreign++;
+      if (servicePhrase.test(text)) stats.service++;
+      if (modernThing.test(text)) stats.modern++;
       if (generation.finish_reason === 'length') stats.length++;
+      if (check) {
+        const tally = (stats.checks[check.name] ??= { pass: 0, total: 0 });
+        tally.total++;
+        if (passed) tally.pass++;
+      }
       out.push(
         `- **${author ? participantName(author) : '?'}**: ${message.content.replace(/\n+/g, ' ')}  \`${flags.join(' · ')}\``,
       );
@@ -135,15 +176,47 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
   };
 
   if (user && scene.lines) {
-    for (const line of scene.lines) {
+    for (const [index, line] of scene.lines.entries()) {
       await store.addMessage({ room_id: room.id, participant_id: user.id, content: line });
       out.push(`- **${scene.user}**: ${line}`);
-      await npcTurn();
+      await npcTurn(index);
     }
   } else {
     for (let index = 0; index < (scene.turns ?? 0); index++) await npcTurn();
   }
   return { out, stats };
+}
+
+type Stats = ReturnType<typeof emptyStats>;
+
+function emptyStats() {
+  return {
+    turns: 0,
+    latency: [] as number[],
+    trimmed: 0,
+    foreign: 0,
+    service: 0,
+    modern: 0,
+    failed: 0,
+    length: 0,
+    checks: {} as Record<string, { pass: number; total: number }>,
+  };
+}
+
+function addStats(total: Stats, stats: Stats): void {
+  total.turns += stats.turns;
+  total.latency.push(...stats.latency);
+  total.trimmed += stats.trimmed;
+  total.foreign += stats.foreign;
+  total.service += stats.service;
+  total.modern += stats.modern;
+  total.failed += stats.failed;
+  total.length += stats.length;
+  for (const [name, { pass, total: count }] of Object.entries(stats.checks)) {
+    const tally = (total.checks[name] ??= { pass: 0, total: 0 });
+    tally.pass += pass;
+    tally.total += count;
+  }
 }
 
 function median(values: number[]): number {
@@ -154,11 +227,13 @@ function median(values: number[]): number {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { runs: { type: 'string', default: '1' } },
+  options: { runs: { type: 'string', default: '1' }, note: { type: 'string', default: '' } },
 });
 const runs = Number(values.runs);
 if (!positionals.length || !Number.isInteger(runs) || runs < 1) {
-  throw new Error('사용법: npx tsx scripts/model-eval.ts [--runs N] <모델[@생각분량]> ...');
+  throw new Error(
+    '사용법: npx tsx scripts/model-eval.ts [--runs N] [--note 메모] <모델[@생각분량]> ...',
+  );
 }
 try {
   process.loadEnvFile();
@@ -167,15 +242,23 @@ try {
 }
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-const report: string[] = [`# 모델 비교 결과 ${stamp}`, '', `반복: ${runs}회`, ''];
+const report: string[] = [
+  `# 모델 비교 결과 ${stamp}`,
+  '',
+  `반복: ${runs}회${values.note ? ` · ${values.note}` : ''}`,
+  '',
+];
+const checkNames = Object.values(autoChecks).flatMap((checks) =>
+  Object.values(checks).map(({ name }) => name),
+);
 const summary: string[] = [
-  '| 모델 | 발화 | 응답 중앙값 | 다듬음 | 외국어 | 길이 잘림 | 실패 |',
-  '|---|---|---|---|---|---|---|',
+  `| 모델 | 발화 | 응답 중앙값 | 다듬음 | 외국어 | 상담원 | 현대 | 길이 잘림 | 실패 | ${checkNames.join(' | ')} |`,
+  `|---|---|---|---|---|---|---|---|---|${checkNames.map(() => '---|').join('')}`,
 ];
 for (const arg of positionals) {
   const { model, effort } = parseModel(arg);
   const label = effort ? `${model} (생각 ${effort})` : model;
-  const total = { turns: 0, latency: [] as number[], trimmed: 0, foreign: 0, failed: 0, length: 0 };
+  const total = emptyStats();
   report.push(`## ${label}`, '');
   for (const scene of scenes) {
     for (let run = 1; run <= runs; run++) {
@@ -184,16 +267,15 @@ for (const arg of positionals) {
       report.push(`### 장면 ${scene.id} ${scene.title}${runs > 1 ? ` (${run}회)` : ''}`, '');
       if (run === 1) report.push(...scene.checks.map((check) => `> 확인: ${check}`), '');
       report.push(...out, '');
-      total.turns += stats.turns;
-      total.latency.push(...stats.latency);
-      total.trimmed += stats.trimmed;
-      total.foreign += stats.foreign;
-      total.failed += stats.failed;
-      total.length += stats.length;
+      addStats(total, stats);
     }
   }
+  const checks = checkNames.map((name) => {
+    const tally = total.checks[name];
+    return tally ? `${tally.pass}/${tally.total}` : '-';
+  });
   summary.push(
-    `| ${label} | ${total.turns} | ${median(total.latency)}ms | ${total.trimmed} | ${total.foreign} | ${total.length} | ${total.failed} |`,
+    `| ${label} | ${total.turns} | ${median(total.latency)}ms | ${total.trimmed} | ${total.foreign} | ${total.service} | ${total.modern} | ${total.length} | ${total.failed} | ${checks.join(' | ')} |`,
   );
 }
 report.splice(4, 0, ...summary, '');

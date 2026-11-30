@@ -38,7 +38,7 @@ export function loadNpcConfig(env: Record<string, string | undefined> = process.
   }
   return {
     store,
-    temperature: readNumber(env, 'DIALOGUE_TEMPERATURE', 0.8, 'nonnegative-number'),
+    temperature: readNumber(env, 'DIALOGUE_TEMPERATURE', 0.5, 'nonnegative-number'),
     maxTokens: readNumber(env, 'DIALOGUE_MAX_TOKENS', 300, 'positive-integer'),
     historyCharBudget: readNumber(env, 'DIALOGUE_HISTORY_CHARS', 4000, 'nonnegative-integer'),
     historyMaxMessages: readNumber(env, 'DIALOGUE_HISTORY_MESSAGES', 30, 'nonnegative-integer'),

@@ -15,13 +15,14 @@
 - PR #9 (D-014-C Supabase 저장소·CLI·예시): 병합됨. RPC 마이그레이션 `npc_save_turn` **IDEA WIKI 적용 완료**(2026-11-30, 사용자 승인). 오류 경로 6가지를 롤백 트랜잭션으로 확인
 - **Supabase 실제 연결 완료** (2026-11-30): 사용자가 Data API에 `npc` 노출, `.env` 작성. 예시 인물 2명·지식 4개를 DB에 넣음. `qwen3:8b`로 실제 대화·저장 확인(시험 대화방 3개 남아 있음)
 - D-012 추가: 생각 분량 옵션 `LLM_REASONING_EFFORT` (qwen3용)
+- D-002 결정: `exaone3.5:7.8b`. 라이선스 제약은 사용자가 "일단 이대로" 수용(2026-11-30). `.env` 모델 설정 완료(사용자)
 - 3060 PC Ollama: `D:\Ollama\app`에 설치, 모델 `D:\Ollama\models`. 설치 직후 앱이 서버를 못 띄워서 `ollama serve`를 직접 실행 중. 재부팅 후 앱이 D 경로로 서버를 띄우는지 확인 필요
-- 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/cli/`, `src/config.ts`. 단위 테스트 130개. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
+- 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/cli/`, `src/config.ts`. 단위 테스트 142개. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
 
 ## 다음 작업
 
 1. **D-002 모델**: `exaone3.5:7.8b`로 결정(사용자). 남은 일: 5060 PC에서 확인. 라이선스 제약(연구 목적만, 출력으로 다른 모델 학습 금지 → D-010-3 영향)은 DESIGN D-002
-2. **프롬프트 개선**: v2 적용됨. 남은 문제(유도 질문 맞장구, NPC끼리 반말, 행동 표기)는 `docs/MODEL_EVAL.md` "프롬프트 v2"
+2. **프롬프트 개선**: v3 적용(v3b + 온도 0.5). 남은 문제: 지어내기 약 40%, 일부 상담원 문장. 8B 모델 한계에 가까워, 더 다듬으려면 기억(D-004 2단계)이나 12GB용 큰 모델을 검토한다 (`docs/MODEL_EVAL.md` "프롬프트 v3"
 3. **다음 단계 설계**: D-004 2단계(기억) 또는 관리자 GUI(D-008) 중 사용자와 정한다
 
 ## 협업 모델 (2026-11-30 사용자 지시)
@@ -32,8 +33,7 @@
 
 ## 사용자 확인 대기
 
-- `.env`에 `LLM_MODEL=exaone3.5:7.8b` 입력 (사용자 작업. Claude는 `.env`를 다루지 않는다)
-- EXAONE 라이선스 제약(D-002)을 받아들일지 — 특히 D-010-3 파인튜닝 데이터에서 EXAONE 발화 제외
+- `.env`의 `DIALOGUE_TEMPERATURE=0.8`을 `0.5`로 바꾸기 (사용자 작업. `.env.example`을 복사했다면 0.8이 남아 있어 새 기본값을 덮어쓴다)
 
 ## 참고 (작업 환경)
 

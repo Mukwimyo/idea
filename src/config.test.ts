@@ -5,7 +5,7 @@ describe('loadNpcConfig', () => {
   it('D-014 기본값을 사용한다', () => {
     expect(loadNpcConfig({})).toEqual({
       store: 'supabase',
-      temperature: 0.8,
+      temperature: 0.5,
       maxTokens: 300,
       historyCharBudget: 4000,
       historyMaxMessages: 30,

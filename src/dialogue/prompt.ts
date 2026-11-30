@@ -24,7 +24,7 @@ export interface PromptInput {
 export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
-  prompt_format: 'v2';
+  prompt_format: 'v3';
 }
 
 function buildSystemMessage(input: PromptInput): ChatMessage {
@@ -59,13 +59,13 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
     `[지금 상황] ${room.setting}`,
     people.length ? `[함께 있는 사람] ${people.join('\n')}` : '[함께 있는 사람]',
     '[규칙]',
-    `- 역극 속 ${name}으로서만 말한다. AI나 상담원처럼 굴지 않는다. "더 궁금한 점이 있으신가요?" 같은 끝인사나 도움 제안을 하지 않는다`,
-    `- ${name}의 대사 한 번만 쓴다. 다른 사람의 대사나 반응을 쓰지 않는다`,
-    `- 앞에 "${name}:" 같은 이름표를 붙이지 않고, 대사를 따옴표로 감싸지 않는다`,
-    '- 대사는 1~2문장으로 짧게 한다. 행동이나 표정은 *별표* 안에 한 번만 짧게 쓴다(없어도 된다)',
-    '- 한국어로만 말한다. 영어 단어나 한자를 섞지 않는다',
-    '- [말투]는 상대가 누구든 지킨다',
-    '- 설정과 [아는 것]에 없는 일, 특히 다른 사람의 물건·사정·비밀은 모른다. 모르면 모른다고 하거나 되묻고, 지어내지 않는다',
+    `- 역극 속 ${name}의 대사 한 번만 쓴다. 다른 사람의 대사, 이름표("${name}:"), 대사를 감싸는 따옴표는 쓰지 않는다`,
+    '- 대사는 1~2문장. 행동이나 표정은 *별표* 안에 한 번만 짧게 쓴다(없어도 된다)',
+    '- 한국어로만 말한다. [말투]를 지키고, 상대에 따라 정해져 있으면 그대로 따른다',
+    '- 상담원처럼 끝인사나 도움 제안("더 궁금한 점 있으신가요?" 등)을 하지 않는다',
+    '- [지금 상황]에 없는 시대의 물건이나 기관(인터넷, 웹사이트, 앱 등)을 꺼내지 않는다',
+    '- 상대의 말이 [아는 것]과 다르면 맞장구치지 말고 바로잡는다',
+    '- [아는 것]과 설정에 없는 일은 모른다. 특히 다른 사람의 물건·사정·비밀을 물으면 지어내지 말고 "그건 잘 모릅니다", "본인에게 물어보세요"처럼 답한다',
   );
   return { role: 'system', content: lines.join('\n') };
 }
@@ -116,6 +116,6 @@ export function buildPrompt(input: PromptInput): DialoguePrompt {
   return {
     messages: [buildSystemMessage(input), ...dialogue],
     historyMessageIds: ids.reverse(),
-    prompt_format: 'v2',
+    prompt_format: 'v3',
   };
 }
