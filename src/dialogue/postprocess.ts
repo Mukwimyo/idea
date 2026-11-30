@@ -98,15 +98,22 @@ export function postprocessResponse(
 ): string {
   const speaker = namePattern(speakerNames);
   const others = namePattern(otherNames.filter((name) => !speakerNames.includes(name)));
+  // 다른 사람(주로 사용자) 대사부터 이어 쓴 응답("이웃: …\n오복례: …")은 자기 이름표 줄부터 쓴다 (D-017)
+  const label = (names: string) => `^[^\\S\\r\\n]*(?:\\*\\*)?(?:${names})(?:\\*\\*)?[^\\S\\r\\n]*:`;
+  const ownLine =
+    speaker && others && new RegExp(label(others)).test(raw.trimStart())
+      ? new RegExp(label(speaker), 'm').exec(raw)
+      : null;
+  const body = ownLine ? raw.slice(ownLine.index) : raw;
   // 이름표는 맨 앞이나, 맨 앞 행동 묘사(*...*, (...)) 바로 뒤에 붙는다. 행동 묘사는 남긴다
   const leading = speaker
-    ? raw.replace(
+    ? body.replace(
         new RegExp(
           `^(\\s*(?:(?:\\*[^*\\n]*\\*|\\([^)\\n]*\\))[^\\S\\r\\n]*)*)(?:\\[(?:${speaker})\\](?:[^\\S\\r\\n]*:)?|(?:\\*\\*(?:${speaker})\\*\\*|(?:${speaker}))[^\\S\\r\\n]*:)[^\\S\\r\\n]*`,
         ),
         '$1',
       )
-    : raw;
+    : body;
   // 한 줄 안에서 대본처럼 이어 쓴 이름표: 문장 끝(.!?~…)이나 행동 묘사·괄호·따옴표 뒤에 오는 "이름:" (D-017)
   const boundary = `[.!?~…*)"”'’][^\\S\\r\\n]+`;
   const response = speaker
