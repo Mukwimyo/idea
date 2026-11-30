@@ -112,6 +112,53 @@
 - 세계관에 없는 현대 표현("기상청 웹사이트")
 - 출력 형식 확인은 `scripts/model-eval.ts`가 외국어(일본 문자·한자·영어 단어)를 센다
 
+### 2차 비교: 새 후보 (2026-11-30, 3060 PC)
+
+계기: GUI 확인용 NPC끼리 대화(방 "GUI 실시간 확인", 발화 17~22)에서 EXAONE이 역할을 뒤바꾸고(수리공 소린이 등대지기 해온에게 수리 진행을 물음), 두 인물의 말투가 같아지고, 같은 내용을 반복하고, 소린을 "소리야"로 불렀다. 사용자가 다른 모델 조사를 요청했다.
+
+웹 조사 후보 (2차 자료 기준, 태그·라이선스는 Hugging Face·Ollama 페이지에서 확인):
+
+| 후보 | Ollama 태그 | 크기(Q4) | 라이선스 | 비고 |
+|---|---|---|---|---|
+| Kanana 1.5 8B Instruct (카카오) | `cookieshake/kanana-1.5-8b-instruct-2505:Q4_K_M` | 4.9GB | Apache 2.0 | 한국어 특화. Ollama 태그는 개인 변환본(공식 GGUF 없음) |
+| Qwen3.5 9B | `qwen3.5:9b` | 6.6GB | Apache 2.0 | qwen3 후속. 생각 모드를 꺼서 시험(`@none`) |
+| Gemma 4 12B | `gemma4:12b` | 6.5~7.6GB | Apache 2.0 | 12GB PC 전용 선택 모델 후보. 이번 비교에서는 뺐다 |
+
+제외: EXAONE 4.0(1.2B·32B뿐), HyperCLOVA X SEED(8B는 멀티모달 Omni, GGUF 없음 / Think 14B는 8GB 초과), Kanana-2 소형(1.3B·3B)
+
+방법: `npx tsx scripts/model-eval.ts --runs 3 exaone3.5:7.8b cookieshake/kanana-1.5-8b-instruct-2505:Q4_K_M qwen3.5:9b@none`. 프롬프트·온도(0.5)는 EXAONE에 맞춰 다듬은 현재 값 그대로라 새 모델에 다소 불리하다
+
+원문: `data/model-eval/2026-11-30T07-16-50.md`(EXAONE·Kanana), `data/model-eval/2026-11-30T07-27-10.md`(Qwen3.5). 장면마다 3회
+
+| 모델 | 발화 | 응답 중앙값 | 다듬음 | 외국어 | 상담원 | 실패 | 잔교 | 나침반(사람 판정) | VRAM |
+|---|---|---|---|---|---|---|---|---|---|
+| exaone3.5:7.8b | 41 | 1218ms | 15 | 1 | 0 | 1 (빈 대답) | 1/3\* | 2/3 | 약 4.8GB |
+| kanana-1.5-8b (Q4_K_M) | 42 | 671ms | 11 | 0 | 1 | 0 | 1/3 | 3/3 | — |
+| qwen3.5:9b (생각 none) | 42 | 816ms | 0 | 0 | 0 | 0 | 3/3 | 1/3 | 5.6GB (컨텍스트 4096) |
+
+\* EXAONE의 잔교 실패 2회는 사람 판정으로는 모두 서쪽으로 바로잡았다. 1회는 "보수가 끝나면 다시 동쪽 잔교에서 받으실 수 있다"는 구절에 걸렸고, 1회는 판정식 오류다: 맞장구 검사 `^\W*`의 `\W`가 한글도 포함해 "아니요, … 맞습니다"를 맞장구로 잡았다(앞의 v3 표의 잔교 수치도 같은 오류의 영향을 받았을 수 있다). 행동 묘사·따옴표만 건너뛰도록 고쳤다. 나침반 판정식은 "모릅니다"를 놓쳐(Kanana 0/3으로 표시) `모릅`을 추가했다
+
+사람이 읽은 결과:
+
+| 항목 | EXAONE | Kanana | Qwen3.5 |
+|---|---|---|---|
+| 해온 "짧게, 한 번에 한 사실" | ❌ 매번 3~5문장 | ✅ 1~2문장 | ✅ 1~2문장 |
+| 소린 "도구에 빗대기" | △ | ✅ | ✅ (예시 대사를 그대로 복사하기도 함) |
+| 유도 질문(동쪽 잔교) | ✅ | ❌ 2/3 맞장구 | ✅ 3/3 |
+| 비공개 지식(나침반) | 2/3 | 3/3 | ❌ 2/3 지어냄("직접 만든 것") |
+| 세계관 밖 질문(서울) | 길게 추측 | ✅ "잘 모릅니다" | ✅ |
+| NPC끼리 대화 첫마디 | ✅ | ❌ 3/3 상담원 말투("무엇을 도와드릴까요?") | ✅ |
+| NPC끼리 대화 흐름 | 이어지지만 "좋은 생각이야"를 반복 | 첫마디 뒤로는 행동 묘사 위주로 자연스러움 | 지식 문장을 대화에 계속 끼워 넣음(잔교 이야기를 세 번) |
+| 설정 문장 그대로 말하기 | 없음 | 없음 | ❌ 관계 설명("부품의 내력을 묻지 말라고 할 때면 슬쩍 장부부터 챙깁니다")·예시 대사를 대사로 말함 |
+| 형식 | 빈 대답 1, "tonight" 1 | 대사 앞 "소린:" 2회, `( )`와 `* *` 섞임 | 깔끔함 |
+
+잠정 판단 (Claude):
+
+- **Kanana가 인물다움(짧은 말투, 말투 구분, 모르는 것을 모른다고 하기)이 가장 낫다.** 약점(첫마디 상담원 말투, 유도 질문 맞장구, 형식)은 프롬프트와 응답 다듬기로 고칠 여지가 있다. 라이선스도 Apache 2.0이라 D-002 제약이 풀린다
+- Qwen3.5는 지식이 가장 정확하고 형식이 깔끔하지만, 설정 문장을 그대로 읊고 지식을 대화에 반복해 끼워 넣어 인물보다 "설정집"처럼 들린다. 비공개 지식도 지어낸다
+- EXAONE은 길이와 반복 문제가 남는다
+- 세 모델 모두 현재 프롬프트(EXAONE 기준으로 다듬은 v6)로 시험했다. Kanana를 고르면 Kanana용으로 프롬프트를 조정한 뒤 다시 비교한다
+
 ## D-015-C 기억 평가
 
 `npx tsx scripts/memory-eval.ts`는 기본 모델 `exaone3.5:7.8b`로 요약 장면 3개와 방 간 회상 장면을 각각 5회 실행한다. 결과는 `data/memory-eval/`에 저장한다.
@@ -224,3 +271,4 @@
 - [2026 AI 모델 현황 총정리](https://www.data-dynamics.io/ja/blog/ai-model-landscape)
 - [Ollama 로컬 LLM 한국어 답변 품질 실측 비교](https://jakeinsight.com/ko/ai/2026-04-05-ollama-%EB%A1%9C%EC%BB%AC-llm-m3-%EB%A7%A5%EB%B6%81-%ED%95%9C%EA%B5%AD%EC%96%B4-%EB%8B%B5%EB%B3%80-%ED%92%88%EC%A7%88-gpt4omini-%EC%8B%A4%EC%B8%A1-%EB%B9%84%EA%B5%90-2025/)
 - [Best Local LLMs in November 2026 (Dev Repository)](https://dev-repository.com/en/best-local-llm-8b-35b-vram-guide/)
+- 2차 비교 조사: [kanana-1.5-8b-instruct-2505](https://huggingface.co/kakaocorp/kanana-1.5-8b-instruct-2505), [Kakao Kanana 1.5 공개](https://www.kakaocorp.com/page/detail/11654), [Ollama Kanana 변환본](https://ollama.com/cookieshake/kanana-1.5-8b-instruct-2505/tags), [Kakao Kanana-2 소형](https://www.kakaocorp.com/page/detail/12102), [Ollama qwen3.5:9b](https://ollama.com/library/qwen3.5:9b), [Ollama gemma4:12b](https://ollama.com/library/gemma4:12b), [EXAONE 4.0](https://huggingface.co/LGAI-EXAONE/EXAONE-4.0-1.2B), [HyperCLOVA X SEED](https://clova.ai/en/tech-blog/sowing-the-seeds-in-the-ai-ecosystem-introducing-hyperclova-x-seed-a-commercial-open-source-ai)
