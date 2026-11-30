@@ -1,11 +1,14 @@
 import { reasoningEfforts } from './types.js';
 import type { ReasoningEffort } from './types.js';
 
-export interface LLMConfig {
+export interface LLMConnectionConfig {
   baseUrl: string;
   apiKey?: string;
-  model: string;
   timeoutMs: number;
+}
+
+export interface LLMConfig extends LLMConnectionConfig {
+  model: string;
   reasoningEffort?: ReasoningEffort;
 }
 
@@ -25,7 +28,6 @@ export function loadLLMConfig(env: Record<string, string | undefined> = process.
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
     throw new Error('LLM_TIMEOUT_MS는 밀리초 단위의 양의 정수여야 합니다.');
   }
-
   const reasoningEffort = env.LLM_REASONING_EFFORT || undefined;
   if (
     reasoningEffort !== undefined &&

@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import { MemoryProgressError } from '../memory/types.js';
+import type { Memory, MemoryProgress, SaveMemories } from '../memory/types.js';
 import type { PersonaProfile } from '../persona/types.js';
 import { validatePersonaProfile } from '../persona/validate.js';
 import type {
@@ -30,10 +32,16 @@ export type SupabaseStoreClient = Pick<ReturnType<typeof connect>, 'from' | 'rpc
 
 type DbId = string | number;
 type DbMessage = Omit<Message, 'id'> & { id: DbId };
-type DbGeneration = Omit<Generation, 'message_id' | 'history_message_ids'> & {
+type DbGeneration = Omit<Generation, 'message_id' | 'history_message_ids' | 'memory_ids'> & {
   message_id: DbId;
   history_message_ids: string | DbId[];
+  memory_ids?: string[];
 };
+type DbMemory = Omit<Memory, 'first_message_id' | 'last_message_id'> & {
+  first_message_id: DbId | null;
+  last_message_id: DbId | null;
+};
+type DbMemoryProgress = Omit<MemoryProgress, 'last_message_id'> & { last_message_id: DbId };
 type DbRating = Omit<Rating, 'message_id'> & { message_id: DbId };
 type DbTurn = Omit<SavedTurn, 'message' | 'generation' | 'rating'> & {
   message: DbMessage;
@@ -48,7 +56,10 @@ const messageColumns = 'id::text,room_id,participant_id,content,created_at';
 const ratingColumns = 'id,message_id::text,verdict,reason,created_at';
 const generationColumns =
   'id,message_id::text,persona_version_id,prompt_snapshot_id,history_message_ids::text,' +
-  'prompt_format,provider,model,options,finish_reason,usage,latency_ms,raw_content,created_at';
+  'memory_ids,prompt_format,provider,model,options,finish_reason,usage,latency_ms,raw_content,created_at';
+const memoryColumns =
+  'id,persona_id,room_id,kind,content,importance,about,first_message_id::text,last_message_id::text,' +
+  'embedding,embedding_model,model,prompt_format,created_at,archived_at';
 
 const storeErrors = new Map([
   ['PNC01', '대화방을 찾을 수 없습니다.'],
@@ -74,7 +85,11 @@ async function request(query: PromiseLike<DbResponse>, operation: string): Promi
   } catch {
     throw new Error(failure);
   }
-  if (result.error) throw new Error(storeErrors.get(result.error.code) ?? failure);
+  if (result.error) {
+    const { code } = result.error;
+    if (code === 'PNC08' || code === 'PNC09') throw new MemoryProgressError(code);
+    throw new Error(storeErrors.get(code) ?? failure);
+  }
   return result;
 }
 
@@ -115,7 +130,20 @@ function decodeGeneration(row: DbGeneration): Generation {
         ? []
         : history.slice(1, -1).split(',')
       : history;
-  return { ...row, message_id: messageId(row.message_id), history_message_ids: ids.map(messageId) };
+  return {
+    ...row,
+    message_id: messageId(row.message_id),
+    history_message_ids: ids.map(messageId),
+    memory_ids: row.memory_ids ?? [],
+  };
+}
+
+function decodeMemory(row: DbMemory): Memory {
+  return {
+    ...row,
+    first_message_id: row.first_message_id === null ? null : messageId(row.first_message_id),
+    last_message_id: row.last_message_id === null ? null : messageId(row.last_message_id),
+  };
 }
 
 function decodeRating(row: DbRating): Rating {
@@ -367,5 +395,62 @@ export class SupabaseStore implements NpcStore {
       '평가 목록 조회',
     );
     return rows.map(decodeRating);
+  }
+
+  async listMemories(personaId: string): Promise<Memory[]> {
+    const rows = await list<DbMemory>(
+      (start, end) =>
+        this.#client
+          .from('memories')
+          .select(memoryColumns, { count: 'exact' })
+          .eq('persona_id', personaId)
+          .order('created_at')
+          .order('id')
+          .range(start, end),
+      '기억 목록 조회',
+    );
+    return rows.map(decodeMemory);
+  }
+
+  async getMemoryProgress(roomId: string, personaId: string): Promise<MemoryProgress | undefined> {
+    const row = await read<DbMemoryProgress | null>(
+      this.#client
+        .from('memory_progress')
+        .select('room_id,persona_id,last_message_id::text,updated_at')
+        .eq('room_id', roomId)
+        .eq('persona_id', personaId)
+        .maybeSingle(),
+      '기억 요약 진행 조회',
+    );
+    return row ? { ...row, last_message_id: messageId(row.last_message_id) } : undefined;
+  }
+
+  async saveMemories(input: SaveMemories): Promise<Memory[]> {
+    const rows = await read<DbMemory[]>(
+      this.#client.rpc('save_memories', {
+        p_room_id: input.roomId,
+        p_persona_id: input.personaId,
+        p_expected_last_message_id: input.expectedLastMessageId?.toString() ?? null,
+        p_new_last_message_id: input.newLastMessageId?.toString() ?? null,
+        p_memories: input.memories.map((memory) => ({
+          ...memory,
+          first_message_id: memory.first_message_id?.toString() ?? null,
+          last_message_id: memory.last_message_id?.toString() ?? null,
+        })),
+      }),
+      '기억 및 요약 진행 저장',
+    );
+    return rows.map(decodeMemory);
+  }
+
+  async archiveMemory(id: string): Promise<void> {
+    await request(
+      this.#client
+        .from('memories')
+        .update({ archived_at: new Date().toISOString() })
+        .eq('id', id)
+        .is('archived_at', null),
+      '기억 보관',
+    );
   }
 }

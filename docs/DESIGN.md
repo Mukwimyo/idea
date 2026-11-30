@@ -639,6 +639,15 @@ npm run memory -- forget <id>           # 보관(archived_at)
 - `save_generated_turn`은 시그니처를 유지하고 `p_generation.memory_ids`(없으면 빈 배열)를 저장한다
 - Claude 리뷰에서 추가: `memory_progress`의 `room_id`·`persona_id` 외래 키(삭제 시 cascade), `p_new_last_message_id`가 null이면 PNC09
 
+#### 구현 메모 (2026-11-30, D-015-B 리뷰)
+
+- 임베딩이 없는 후보(끝난 이벤트, 다른 임베딩 모델로 만든 기억)는 bigram으로 비교한다. 검색어 임베딩이 실패하면 모든 후보를 bigram으로 비교한다
+- 턴 저장 뒤 요약이 실패해도 저장한 턴은 돌려주고 경고만 남긴다. 진행이 갱신되지 않았으므로 다음 턴에 다시 시도한다
+- `MemoryService.flush(roomId, personaId?)`는 남은 발화를 `2 × MEMORY_CHUNK_MESSAGES`개씩 나눠 요약한다(D-015-C에서 `/leave`·`/quit`에 연결)
+- **알려진 제약 — 전송량**: `listMemories`가 턴마다 인물의 기억을 임베딩째 모두 읽는다(1024차원 JSON은 기억 1개에 약 10~20KB). 기억이 수백 개를 넘어 느려지면 실행 중 캐시(기억은 불변이라 새 것만 더 읽으면 된다)를 넣는다
+- 최소 관련도 0.1은 bigram 값에는 높을 수 있다. D-015-C 시험에서 확인한다
+- 실제 확인(3060 PC): `bge-m3` 1024차원, 첫 호출 약 42초(모델 올리기), 이후 약 0.3초, VRAM 약 0.7GB. 관련 문장 쌍 코사인 0.67 / 무관 0.36, bigram은 0.10 / 0.00 (최소 관련도 경계에 걸림)
+
 #### 열린 질문 (구현하면서 정한다)
 
 - 요약 대상 발화가 많을 때(오래 쓴 방) 한 번에 넣을 수 있는 양 — Ollama 컨텍스트 길이(D-012 "알려진 제약")와 함께 D-015-C 시험에서 정한다

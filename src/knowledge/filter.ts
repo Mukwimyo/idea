@@ -5,7 +5,7 @@ export function formatKnowledgeItem(item: KnowledgeItem): string {
   return `- ${item.title}: ${item.content}`;
 }
 
-function isVisible(
+export function isKnowledgeVisible(
   item: KnowledgeItem,
   slug: string,
   profile: Pick<PersonaProfile, 'region' | 'affiliations'>,
@@ -31,7 +31,7 @@ export function filterKnowledge(
   const time = now.getTime();
   const eligible = items.filter(
     (item) =>
-      isVisible(item, persona.slug, persona.profile) &&
+      isKnowledgeVisible(item, persona.slug, persona.profile) &&
       (item.starts_at === null || Date.parse(item.starts_at) <= time) &&
       (item.ends_at === null || time < Date.parse(item.ends_at)),
   );

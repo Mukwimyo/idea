@@ -1,4 +1,5 @@
 import type { ChatResponse } from '../llm/types.js';
+import type { Memory, MemoryProgress, SaveMemories } from '../memory/types.js';
 import type { PersonaProfile } from '../persona/types.js';
 
 // PostgreSQL bigint을 정밀도 손실 없이 저장한다.
@@ -79,6 +80,7 @@ export interface Generation {
   persona_version_id: string;
   prompt_snapshot_id: string;
   history_message_ids: MessageId[];
+  memory_ids: string[];
   prompt_format: string;
   provider: string;
   model: string;
@@ -140,4 +142,9 @@ export interface NpcStore {
   getPromptSnapshot(id: string): Promise<PromptSnapshot | undefined>;
   addRating(input: NewRating): Promise<Rating>;
   listRatings(messageId: MessageId): Promise<Rating[]>;
+  /** 보관한 기억을 포함한다. */
+  listMemories(personaId: string): Promise<Memory[]>;
+  getMemoryProgress(roomId: string, personaId: string): Promise<MemoryProgress | undefined>;
+  saveMemories(input: SaveMemories): Promise<Memory[]>;
+  archiveMemory(id: string): Promise<void>;
 }

@@ -1,15 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { NewMemory } from '../memory/types.js';
 import { SupabaseStore } from './supabase.js';
 import type { SupabaseStoreClient } from './supabase.js';
 import type { GeneratedTurn } from './types.js';
 
 const id = '9007199254740993';
+const memory: NewMemory = {
+  kind: 'episode',
+  content: '지도를 주겠다고 약속했다.',
+  importance: 4,
+  about: ['손님'],
+  first_message_id: null,
+  last_message_id: BigInt(id),
+  embedding: null,
+  embedding_model: null,
+  model: 'test-model',
+  prompt_format: 'm1',
+};
 const input: GeneratedTurn = {
   message: { room_id: 'room', participant_id: 'speaker', content: '어서 오세요.' },
   snapshot: { content: '인물 설정', sha256: 'a'.repeat(64) },
   generation: {
     persona_version_id: 'version',
     history_message_ids: [2n, BigInt(id)],
+    memory_ids: ['memory-id'],
     prompt_format: 'v1',
     provider: 'test',
     model: 'test-model',
@@ -35,6 +49,75 @@ function fakeStore() {
 }
 
 describe('Supabase 저장소', () => {
+  it('기억 RPC 요청과 응답의 큰 발화 번호를 정밀도 손실 없이 변환한다', async () => {
+    const { store, rpc } = fakeStore();
+    const saved = { ...memory, id: 'memory-id', room_id: 'room', persona_id: 'persona' };
+    rpc.mockResolvedValue({ data: [{ ...saved, last_message_id: id }], error: null });
+    const args = {
+      roomId: 'room',
+      personaId: 'persona',
+      expectedLastMessageId: 2n,
+      newLastMessageId: BigInt(id),
+      memories: [memory],
+    };
+    expect(await store.saveMemories(args)).toEqual([saved]);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('save_memories', {
+      p_room_id: 'room',
+      p_persona_id: 'persona',
+      p_expected_last_message_id: '2',
+      p_new_last_message_id: id,
+      p_memories: [{ ...memory, last_message_id: id }],
+    });
+  });
+
+  it.each(['PNC08', 'PNC09'])('기억 진행 오류 %s를 보존한다', async (code) => {
+    const { store, rpc, key } = fakeStore();
+    rpc.mockResolvedValue({ data: null, error: { code, message: key } });
+    await expect(
+      store.saveMemories({
+        roomId: 'room',
+        personaId: 'persona',
+        expectedLastMessageId: null,
+        newLastMessageId: BigInt(id),
+        memories: [],
+      }),
+    ).rejects.toMatchObject({ code, message: expect.not.stringContaining(key) });
+  });
+
+  it('기억 및 진행 조회에 bigint 문자열 캐스트를 쓰고 보관 시각은 한 번만 쓴다', async () => {
+    const { store, from } = fakeStore();
+    const wire = { ...memory, first_message_id: id, last_message_id: id };
+    const range = vi.fn().mockResolvedValue({ data: [wire], count: 1, error: null });
+    const order = vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ range }) });
+    const memorySelect = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ order }) });
+    const maybeSingle = vi.fn().mockResolvedValue({ data: { last_message_id: id }, error: null });
+    const progressSelect = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ maybeSingle }) }),
+    });
+    const is = vi.fn().mockResolvedValue({ error: null });
+    const matchId = vi.fn().mockReturnValue({ is });
+    const update = vi.fn().mockReturnValue({ eq: matchId });
+    from
+      .mockReturnValueOnce({ select: memorySelect })
+      .mockReturnValueOnce({ select: progressSelect })
+      .mockReturnValueOnce({ update });
+    expect(await store.listMemories('persona')).toEqual([
+      { ...memory, first_message_id: BigInt(id) },
+    ]);
+    expect(await store.getMemoryProgress('room', 'persona')).toMatchObject({
+      last_message_id: BigInt(id),
+    });
+    expect(memorySelect).toHaveBeenCalledWith(
+      expect.stringContaining('first_message_id::text,last_message_id::text'),
+      { count: 'exact' },
+    );
+    expect(progressSelect).toHaveBeenCalledWith(expect.stringContaining('last_message_id::text'));
+    await store.archiveMemory('memory-id');
+    expect(update).toHaveBeenCalledWith({ archived_at: expect.any(String) });
+    expect(matchId).toHaveBeenCalledWith('id', 'memory-id');
+    expect(is).toHaveBeenCalledWith('archived_at', null);
+  });
+
   it('원자적 저장 요청과 응답에서 큰 발화 번호와 선택적 평가를 변환한다', async () => {
     const { store, rpc } = fakeStore();
     rpc.mockResolvedValue({
@@ -57,6 +140,7 @@ describe('Supabase 저장소', () => {
     expect(result.message.id).toBe(BigInt(id));
     expect(result.generation.message_id).toBe(BigInt(id));
     expect(result.generation.history_message_ids).toEqual([2n, BigInt(id)]);
+    expect(result.generation.memory_ids).toEqual(['memory-id']);
     expect(result.rating?.message_id).toBe(BigInt(id));
   });
 
