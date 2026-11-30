@@ -102,6 +102,7 @@ describe('RoomService', () => {
     const result = await service.runTurn(room.id);
     expect(result.generation.history_message_ids).toEqual([latest.id]);
     expect(result.generation.memory_ids).toEqual([kept.id]);
+    expect(result.memoryCount).toBe(2);
     expect(result.snapshot.content).toContain('[기억] (지난 일 중 떠오르는 것. 오래된 순)');
     expect(result.snapshot.content).toContain('- 오늘 지도 약속: 지난 행사');
     expect(result.snapshot.content).toContain('- 오늘 지도 약속\n');
@@ -112,18 +113,20 @@ describe('RoomService', () => {
 
   it('턴을 먼저 저장한 뒤 기준에 도달한 기억을 요약한다', async () => {
     const { store, chat, service, version, room, user } = await setup();
+    const onMemorySummary = vi.fn();
     for (let i = 0; i < 11; i++) {
       await store.addMessage({ room_id: room.id, participant_id: user.id, content: '지도 약속' });
     }
     chat
       .mockResolvedValueOnce(reply('지도를 가져올게.'))
       .mockImplementationOnce(async (request) => {
+        expect(onMemorySummary).toHaveBeenCalledTimes(1);
         const latest = (await store.listMessages(room.id)).at(-1);
         expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v4' });
         expect(request.messages[1]?.content).toContain('해진: 지도를 가져올게.');
         return reply('4 | 손님 | 지도를 가져오기로 했다.');
       });
-    const result = await service.runTurn(room.id);
+    const result = await service.runTurn(room.id, { onMemorySummary });
     expect(chat).toHaveBeenCalledTimes(2);
     expect(await store.getMemoryProgress(room.id, version.persona_id)).toMatchObject({
       last_message_id: result.message.id,
@@ -132,7 +135,9 @@ describe('RoomService', () => {
     const nextRoom = await store.createRoom('등대', '지도를 가져오기로 했다');
     await store.addParticipant(nextRoom.id, { persona_id: version.persona_id, user_name: null });
     chat.mockResolvedValueOnce(reply('약속한 지도야.'));
-    const next = await service.runTurn(nextRoom.id);
+    onMemorySummary.mockClear();
+    const next = await service.runTurn(nextRoom.id, { onMemorySummary });
+    expect(onMemorySummary).not.toHaveBeenCalled();
     const earlier = (await store.listMemories(version.persona_id))[0];
     expect(next.generation.memory_ids).toEqual([earlier?.id]);
     expect(next.snapshot.content).toContain('- 오늘 지도를 가져오기로 했다.');

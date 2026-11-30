@@ -1,10 +1,14 @@
 import type { MessageId, Rating } from '../store/types.js';
 
 export type ChatCommand =
-  | { kind: 'empty' | 'quit' }
+  | { kind: 'empty' }
+  | { kind: 'quit' }
+  | { kind: 'remember' }
   | { kind: 'message'; content: string }
   | { kind: 'next'; count: number }
-  | { kind: 'who' | 'leave'; name: string }
+  | { kind: 'who'; name: string }
+  | { kind: 'leave'; name: string }
+  | { kind: 'memory'; name: string }
   | { kind: 'join'; slug: string }
   | { kind: 'rate'; id?: MessageId; verdict: Rating['verdict']; reason: string };
 
@@ -22,8 +26,11 @@ export function parseChatCommand(line: string): ChatCommand {
     }
     case '/who':
     case '/leave':
+    case '/memory':
       if (!argument) throw new Error(`${command} 뒤에 이름을 입력해 주세요.`);
-      return { kind: command === '/who' ? 'who' : 'leave', name: argument };
+      if (command === '/who') return { kind: 'who', name: argument };
+      if (command === '/leave') return { kind: 'leave', name: argument };
+      return { kind: 'memory', name: argument };
     case '/join':
       if (!/^[a-z0-9][a-z0-9_-]*$/.test(argument)) {
         throw new Error('/join 뒤에 인물 slug를 입력해 주세요.');
@@ -42,8 +49,9 @@ export function parseChatCommand(line: string): ChatCommand {
       return { kind: 'rate', id, verdict, reason };
     }
     case '/quit':
-      if (argument) throw new Error('/quit에는 인수를 입력하지 않습니다.');
-      return { kind: 'quit' };
+    case '/remember':
+      if (argument) throw new Error(`${command}에는 인수를 입력하지 않습니다.`);
+      return command === '/quit' ? { kind: 'quit' } : { kind: 'remember' };
     default:
       throw new Error('알 수 없는 대화 명령입니다.');
   }

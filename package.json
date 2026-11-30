@@ -19,6 +19,7 @@
     "format:check": "prettier --check .",
     "persona": "tsx src/cli/persona.ts",
     "knowledge": "tsx src/cli/knowledge.ts",
+    "memory": "tsx src/cli/memory.ts",
     "chat": "tsx src/cli/chat.ts"
   },
   "devDependencies": {

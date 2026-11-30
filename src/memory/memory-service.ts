@@ -90,12 +90,16 @@ export class MemoryService {
     );
   }
 
-  async afterTurn(roomId: string, options: SummaryOptions = {}): Promise<void> {
-    await this.summarizeRoom(roomId, false, undefined, options);
+  async afterTurn(
+    roomId: string,
+    options: SummaryOptions = {},
+    onSummary?: () => void,
+  ): Promise<void> {
+    await this.summarizeRoom(roomId, false, undefined, options, onSummary);
   }
 
-  async flush(roomId: string, personaId?: string): Promise<void> {
-    await this.summarizeRoom(roomId, true, personaId, {});
+  async flush(roomId: string, personaId?: string, onSummary?: () => void): Promise<void> {
+    await this.summarizeRoom(roomId, true, personaId, {}, onSummary);
   }
 
   private async summarizeRoom(
@@ -103,6 +107,7 @@ export class MemoryService {
     flush: boolean,
     personaId: string | undefined,
     options: SummaryOptions,
+    onSummary?: () => void,
   ): Promise<void> {
     if (!this.config.enabled) return;
     const [room, participants, history] = await Promise.all([
@@ -126,7 +131,15 @@ export class MemoryService {
     for (const periods of npcs.values()) {
       if (!flush && periods.every(({ left_at }) => left_at !== null)) continue;
       try {
-        await this.summarizePersona(room, periods, participants, history, flush, options);
+        await this.summarizePersona(
+          room,
+          periods,
+          participants,
+          history,
+          flush,
+          options,
+          onSummary,
+        );
       } catch (error) {
         if (flush || !(error instanceof MemoryProgressError && error.code === 'PNC08')) {
           failures.push(error);
@@ -145,6 +158,7 @@ export class MemoryService {
     history: readonly Message[],
     flush: boolean,
     options: SummaryOptions,
+    onSummary?: () => void,
   ): Promise<void> {
     const speaker = periods.at(-1);
     if (!speaker) return;
@@ -165,6 +179,7 @@ export class MemoryService {
       const first = chunk[0];
       const last = chunk.at(-1);
       if (!first || !last) break;
+      onSummary?.();
       const response = await this.provider.chat({
         ...options,
         temperature,

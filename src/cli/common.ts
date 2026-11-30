@@ -6,6 +6,12 @@ import type { NpcStore, Persona } from '../store/types.js';
 export async function runCli(
   run: (args: string[], store: NpcStore, config: ReturnType<typeof loadNpcConfig>) => Promise<void>,
 ): Promise<void> {
+  await runCliWithConfig((args, config) => run(args, createNpcStore(config), config));
+}
+
+export async function runCliWithConfig(
+  run: (args: string[], config: ReturnType<typeof loadNpcConfig>) => Promise<void>,
+): Promise<void> {
   try {
     process.loadEnvFile();
   } catch (error) {
@@ -17,7 +23,7 @@ export async function runCli(
   }
   try {
     const config = loadNpcConfig();
-    await run(process.argv.slice(2), createNpcStore(config), config);
+    await run(process.argv.slice(2), config);
   } catch (error) {
     printError(error);
     process.exitCode = 1;
