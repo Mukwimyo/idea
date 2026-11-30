@@ -484,6 +484,160 @@ v2의 남은 문제(유도 질문 맞장구, 지어내기, 상담원 말투, 행
 - **Data API에 `npc` 스키마를 노출한다**(D-013-5 승인, D-013-2 유지). 노출은 대시보드 설정이라 사용자가 한다. D-014-C에서 `SupabaseStore`를 실제로 붙이기 직전에 요청한다. 마이그레이션(D-014-A)에는 `service_role`에 `npc` 사용 권한을 주고 `anon`·`authenticated` 권한은 회수하는 SQL을 넣는다
 - **행동 묘사는 `*별표*`로 쓴다.** 채팅앱(`../idea`)에서 별표 관례는 찾지 못했다. 연동(D-003) 때 다르면 `prompt_format` 버전을 올려 바꾼다
 
+### D-015 D-004 2단계: 기억 — 제안 (2026-11-30, 사용자: "기억부터 하자")
+
+구분: **신규** (`src/`에 기억 관련 코드 없음. D-007의 "종료된 이벤트는 기억에 지난 일로 남는다"를 여기서 구현한다).
+
+#### 목표와 기대 효과
+
+- NPC가 **다른 대화방, 다른 날의 일**을 기억해 대답에 반영한다. 지금은 대화방 히스토리(최근 4000자)가 전부라, 방을 닫으면 모두 잊는다
+- 기대 효과는 **일관성**이다(전에 한 말·약속·상대 이름을 기억). `docs/MODEL_EVAL.md`의 "지어내기"(모르는 일을 아는 척)는 기억만으로는 직접 줄지 않는다. 다만 자기가 전에 한 말과 어긋나는 지어내기는 줄어들 수 있다. 효과는 시험 장면을 만들어 따로 잰다(D-015-C)
+- 작은 모델은 기억 요약에 약하다(`docs/REFERENCES.md`). 요약 품질을 먼저 시험하고, 나쁘면 요약 프롬프트를 고치거나 12GB용 모델을 요약에만 쓰는 방안을 검토한다
+
+#### 범위
+
+- 포함: 대화에서 기억 만들기(인물별 요약), 기억 저장, 관련 기억 고르기(관련도·최근·중요도), 프롬프트 반영(`prompt_format` `v4`), 끝난 이벤트를 지난 일로 회상, CLI 보기·지우기, 요약 품질 시험
+- 제외(나중에 별도 ID로): 반성(reflection, 기억을 묶어 생각 만들기), 잊기(점수 감소에 따른 삭제), 소문 전파, 자율 행동(3단계), 기억 편집 GUI(D-008)
+
+#### 결정
+
+1. **기억은 인물마다 따로, 그 인물의 시점으로 만든다.** 같은 대화도 인물마다 다르게 기억한다. 인물은 자기가 참여해 있던 동안(`joined_at`~`left_at`)의 발화만 요약한다
+2. **기억 만들기는 LLM 요약이다.** 대화방에서 아직 요약하지 않은 발화가 `memoryChunkMessages`(기본 12)개 쌓이면, 그 방의 참여 NPC마다 1번씩 요약을 부른다. 방을 나가거나(`/leave`) CLI를 끝낼 때(`/quit`) 남은 발화도 요약한다(최소 `memoryMinMessages`, 기본 4개). 대화 턴과 같은 모델을 쓴다
+3. **기억 본문은 고치지 않는다(불변).** 지우기는 `archived_at`으로만 한다. 생성 로그가 기억 ID를 참조하므로, 본문이 바뀌면 프롬프트를 다시 만들 수 없게 된다
+4. **관련 기억 고르기는 Node에서 계산한다.** pgvector 확장을 켜지 않는다(IDEA WIKI DB 전체 설정이라 D-013 범위 밖). 인물당 기억이 수백~수천 개 수준이라 인물의 기억을 모두 읽어 점수를 계산해도 충분하다. 수만 개가 되면 다시 검토한다
+5. **관련도는 임베딩으로 잰다.** 기본 모델은 Ollama `bge-m3`(한국어 지원, 약 1.2GB, MIT 라이선스). 대화 모델(EXAONE 약 4.8GB)과 함께 8GB에 올라가는지 5060 PC에서 확인한다. 임베딩을 끄면(`EMBEDDING_MODEL` 비움) 글자 2개 단위(bigram) 겹침으로 대신한다. 임베딩을 쓰는 동안에도 오류가 나면 이 방식으로 넘어간다
+6. **끝난 이벤트는 저장하지 않고 고를 때 기억 후보로 넣는다.** 인물이 받을 수 있는 범위(D-007)의 지식 항목 중 `ends_at <= 지금`인 것을 "지난 일" 기억으로 본다(시각 = `ends_at`, 중요도 3). LLM 호출과 저장이 필요 없다
+
+#### 데이터 (`npc` 스키마, 새 마이그레이션 `<시각>_npc_memory.sql`)
+
+D-014와 같은 규칙(RLS 켜고 정책 없음, `service_role`만 권한).
+
+| 테이블 | 주요 열 | 비고 |
+|---|---|---|
+| `memories` | `id` uuid, `persona_id`, `room_id` null, `kind`(`episode`), `content` text, `importance` smallint(1~5), `about` text[], `first_message_id` bigint null, `last_message_id` bigint null, `embedding` real[] null, `embedding_model` text null, `model` text, `prompt_format` text, `created_at`, `archived_at` null | `about`: 기억에 나오는 사람(인물 slug 또는 사용자 이름). `model`·`prompt_format`은 요약에 쓴 것(D-002 라이선스 구분). `kind`는 반성 등을 위해 열어 둔다 |
+| `memory_progress` | (`room_id`, `persona_id`) 기본 키, `last_message_id` bigint, `updated_at` | 그 인물이 그 방에서 어디까지 요약했는지. 요약 결과가 0개여도 진행을 기록해야 하므로 `memories`와 따로 둔다 |
+| `generations` 열 추가 | `memory_ids` uuid[] not null default `{}` | 그 발화의 프롬프트에 넣은 기억. 끝난 이벤트는 기억 행이 아니라서 넣지 않는다(내용은 스냅샷 본문에 남는다) |
+
+- 저장은 RPC `npc.save_memories(room_id, persona_id, expected_last_message_id, new_last_message_id, memories jsonb)` 하나로, 기억 추가와 진행 갱신을 한 트랜잭션에 한다. `expected_last_message_id`가 현재 진행과 다르면(두 PC에서 동시에 요약) 아무것도 저장하지 않고 오류를 낸다
+- 용량(D-013): 기억 1개는 본문 약 100자 + 임베딩 1024차원 × 4바이트 ≈ 4.5KB. 인물 10명 × 1000개 = 약 45MB. 무료 한도(500MB) 안이지만 가장 큰 테이블이 된다. 임베딩을 `halfvec`이 아닌 `real[]`로 두는 것은 결정 4(확장 없음) 때문이다
+
+#### 기억 만들기 (요약)
+
+- 입력: 인물 설정 요약(이름·한 줄 소개·성격), 대화방 상황, 요약할 발화(`"{이름}: {내용}"`, 최대 `memoryChunkMessages` × 2개까지 한 번에)
+- 프롬프트(`memory_format` = `"m1"`, 한국어):
+
+```
+너는 "{name}"의 기억을 정리한다. 아래 대화에서 {name}이 나중에 기억할 만한 일을 {name}의 시점으로 적는다.
+
+[{name}] {summary} / 성격: {personality}
+[상황] {room.setting}
+[대화]
+{발화들}
+
+[적는 법]
+- 한 줄에 기억 하나. 형식: 중요도(1~5) | 관련 인물(쉼표로) | 내용
+- 내용은 "{name}은 ~했다" 대신 "~했다", "~라고 들었다"처럼 한 문장으로 쓴다
+- 대화에 실제로 나온 일만 적는다. 추측하거나 덧붙이지 않는다
+- 인사, 맞장구처럼 기억할 것이 없으면 "없음"만 쓴다
+- 최대 {memoryMaxPerChunk}줄
+```
+
+- 온도 `memoryTemperature`(기본 0.2). 파싱: `^\s*[-*]?\s*([1-5])\s*\|\s*([^|]*)\|\s*(.+)$`인 줄만 받고, 나머지 줄은 버린다. 관련 인물 이름은 참여자 이름·별칭으로 slug/사용자 이름에 맞추고, 못 맞추면 버린다
+- 한 줄도 못 받아도(형식 오류 또는 "없음") 진행은 기록한다. 형식 오류만 있었으면 원문을 로그로 남긴다(콘솔 경고. 테이블은 만들지 않는다)
+- 기억마다 임베딩을 만든다(설정돼 있을 때)
+- 요약 호출은 대화 턴 사이에 일어난다. 8GB에서 응답이 몇 초 늦어지므로 CLI에 `(기억 정리 중…)`을 보여 준다
+
+#### 관련 기억 고르기
+
+후보 = 그 인물의 보관 안 된 `memories` + 끝난 이벤트(결정 6). 단, **현재 대화방의 기억 중 `last_message_id`가 프롬프트 히스토리에 들어간 가장 오래된 발화 ID 이상인 것은 뺀다**(히스토리와 내용이 겹친다).
+
+- 검색어: 히스토리의 마지막 `memoryQueryMessages`(기본 3)개 발화를 이어 붙인 글. 발화가 없으면 방 상황(`setting`)
+- 점수(Generative Agents 방식, 각 항목을 0~1로 맞춘 뒤 가중 합):
+  - 관련도: 임베딩 코사인 유사도(또는 bigram Jaccard). 후보 안에서 최소~최대로 정규화
+  - 최근: `0.5 ^ (경과 시간 / memoryHalfLifeHours)` (기본 72시간). 실제 시각 기준이다(시뮬레이션 시계는 3단계에서)
+  - 중요도: `(importance - 1) / 4`
+  - 가중치 기본: 관련도 1.0, 최근 0.5, 중요도 0.5. `about`에 지금 함께 있는 사람이 있으면 +0.3
+- 점수순으로 `memoryCharBudget`(기본 600자)·`memoryMaxItems`(기본 5개)까지 넣는다. 관련도가 `memoryMinRelevance`(기본 0.1, 정규화 전 원래 값) 미만인 것은 넣지 않는다
+- 같은 입력이면 같은 결과가 나오도록, 동점은 `created_at` 최신순, 그다음 `id` 순으로 정한다. 지금 시각은 주입한다(테스트)
+
+#### 프롬프트 형식 v4
+
+v3와 같고, [아는 것] 다음에 [기억] 섹션을 넣는다(기억이 있을 때만). 규칙 1줄을 더한다.
+
+```
+[기억] (지난 일 중 떠오르는 것. 오래된 순)
+- {n일 전|오늘|어제} {content}
+```
+
+[규칙] 끝("모른다" 규칙 바로 앞)에 추가:
+
+```
+- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다
+```
+
+- 경과 표현은 지금 시각 기준(`오늘`, `어제`, `n일 전`, 30일 넘으면 `오래전`)으로, 같은 시각이면 같은 문자열이 된다
+- 시스템 프롬프트에 기억이 들어가므로 스냅샷 중복 제거(D-014 결정 3)가 덜 된다. 스냅샷 1개는 약 2~3KB라 발화 1만 개에 약 30MB로 받아들인다. 많아지면 기억 섹션을 스냅샷에서 빼고 `memory_ids`로 다시 만드는 방식으로 바꾼다(결정 3 덕분에 가능)
+
+#### 파일
+
+| 파일 | 내용 |
+|---|---|
+| `src/memory/types.ts` | `Memory`, `NewMemory`, `MemoryProgress` |
+| `src/memory/summarize.ts` | 요약 프롬프트 조립, 결과 파싱 (순수 함수) |
+| `src/memory/retrieve.ts` | 후보 만들기, 점수, 고르기 (순수 함수) |
+| `src/memory/similarity.ts` | 코사인, bigram Jaccard |
+| `src/memory/memory-service.ts` | 요약할 때가 됐는지 판단 → 요약 → 임베딩 → 저장 |
+| `src/llm/embedding.ts` | `EmbeddingProvider` (`embed(texts: string[]): Promise<number[][]>`), OpenAI 호환 `/v1/embeddings` 구현. D-012와 같은 오류 형식 |
+| `src/dialogue/prompt.ts` | v4: [기억] 섹션, `prompt_format: 'v4'` |
+| `src/dialogue/room-service.ts` | 턴마다 기억 고르기, 턴 저장 뒤 `MemoryService` 호출 |
+| `src/store/types.ts`, `memory.ts`, `supabase.ts` | `listMemories(personaId)`, `getMemoryProgress`, `saveMemories`, `archiveMemory`, `GeneratedTurn.memory_ids` |
+| `src/cli/chat.ts`, `src/cli/memory.ts` | 아래 CLI |
+| `scripts/memory-eval.ts` | 요약·회상 품질 시험 |
+
+#### CLI
+
+```
+npm run memory -- list <slug> [--all]   # 기억 목록 (--all: 보관한 것 포함)
+npm run memory -- forget <id>           # 보관(archived_at)
+```
+
+대화 중 입력에 추가: `/memory <이름>`(그 인물의 최근 기억 10개) / `/remember`(남은 발화를 지금 요약) / 각 NPC 발화 뒤에 넣은 기억 개수를 흐리게 보여 준다(`· 기억 2`)
+
+#### 설정 (`.env.example`에 추가)
+
+| 환경 변수 | 기본값 | 내용 |
+|---|---|---|
+| `MEMORY_ENABLED` | `true` | `false`면 만들기·고르기 모두 끈다(v4 프롬프트에 [기억]이 빠진다) |
+| `EMBEDDING_MODEL` | `bge-m3` | 비우면 bigram 방식. 주소·키는 `LLM_BASE_URL`·`LLM_API_KEY`를 같이 쓴다 |
+| `MEMORY_CHUNK_MESSAGES` | `12` | |
+| `MEMORY_MIN_MESSAGES` | `4` | 나갈 때·끝낼 때 요약할 최소 개수 |
+| `MEMORY_MAX_PER_CHUNK` | `5` | |
+| `MEMORY_TEMPERATURE` | `0.2` | |
+| `MEMORY_CHAR_BUDGET` | `600` | |
+| `MEMORY_MAX_ITEMS` | `5` | |
+| `MEMORY_HALF_LIFE_HOURS` | `72` | |
+
+- 가중치·`memoryQueryMessages`·`memoryMinRelevance`는 코드 상수로 두고, 시험 결과를 보고 설정으로 뺄지 정한다
+
+#### 테스트 (실제 LLM·DB 없이)
+
+- 요약: 프롬프트 조립(참여 구간 밖 발화 제외), 파싱(정상·형식 오류·"없음"·관련 인물 맞추기·최대 줄 수)
+- 고르기: 점수 계산, 히스토리와 겹치는 기억 제외, 끝난 이벤트 포함·범위 밖 제외, 글자·개수 한도, 최소 관련도, 동점 순서, bigram 대체
+- 진행: 가짜 `LLMProvider`·`EmbeddingProvider` + `MemoryStore`로 12개마다 요약, 나갈 때 요약, 진행 기록(결과 0개 포함), 동시 요약 충돌, 임베딩 오류 시 bigram
+- 프롬프트 v4: [기억] 유무, 경과 표현, 같은 입력 → 같은 출력, `memory_ids` 저장
+
+#### 구현 순서 (Codex 위임 단위)
+
+1. **D-015-A** 마이그레이션 SQL(`memories`, `memory_progress`, `generations.memory_ids`, `save_memories` RPC, `save_generated_turn`에 `memory_ids` 인자 추가). Claude 리뷰 뒤 **사용자 확인을 받고** IDEA WIKI에 적용한다(D-013-4)
+2. **D-015-B** 순수 로직(`summarize`, `retrieve`, `similarity`) + `EmbeddingProvider` + `MemoryStore` 확장 + `MemoryService` + 프롬프트 v4 + 테스트
+3. **D-015-C** `SupabaseStore` 확장 + CLI + `scripts/memory-eval.ts`. 시험: (1) 요약 — 예시 대화 3개를 EXAONE으로 5회씩 요약해 "대화에 없는 내용"·형식 오류 수를 센다 (2) 회상 — 방 A에서 약속한 일을 방 B에서 물었을 때 기억해 내는지 5회. 결과는 `docs/MODEL_EVAL.md`에 적는다
+- 사용자 작업: 두 PC에서 `ollama pull bge-m3` (D 드라이브 모델 경로에 받힌다)
+
+#### 열린 질문 (구현하면서 정한다)
+
+- 요약 대상 발화가 많을 때(오래 쓴 방) 한 번에 넣을 수 있는 양 — Ollama 컨텍스트 길이(D-012 "알려진 제약")와 함께 D-015-C 시험에서 정한다
+- 사용자는 이름(`user_name`)으로만 구분한다. 같은 이름을 다른 사람이 쓰면 같은 사람으로 기억한다. 채팅앱 연동(D-003) 때 사용자 ID로 바꾼다
+
 ## 요구사항 (2026-11-30 사용자 정리)
 
 사용자가 직접 정리한 요구사항이다.
