@@ -33,6 +33,7 @@ export class DialogueError extends Error {
 export interface TurnOptions extends Pick<ChatRequest, 'model' | 'timeoutMs' | 'signal'> {
   speaker?: string;
   rating?: Omit<NewRating, 'message_id'>;
+  onMemorySummary?: () => void;
 }
 
 function participantNames(participant: DialogueParticipant): string[] {
@@ -60,7 +61,10 @@ export class RoomService {
     }
   }
 
-  async runTurn(roomId: string, options: TurnOptions = {}): Promise<SavedTurn> {
+  async runTurn(
+    roomId: string,
+    options: TurnOptions = {},
+  ): Promise<SavedTurn & { memoryCount: number }> {
     const room = await this.store.getRoom(roomId);
     if (!room) throw new DialogueError('room_not_found');
     if (room.closed_at !== null) throw new DialogueError('room_closed');
@@ -70,7 +74,7 @@ export class RoomService {
       this.store.listMessages(roomId),
       this.store.listKnowledgeItems(),
     ]);
-    const { speaker: requestedSpeaker, rating, ...requestOptions } = options;
+    const { speaker: requestedSpeaker, rating, onMemorySummary, ...requestOptions } = options;
     const speaker = chooseSpeaker(participants, history, requestedSpeaker);
     if (!speaker) throw new DialogueError('no_speaker');
 
@@ -141,14 +145,18 @@ export class RoomService {
       ...(rating ? { rating } : {}),
     });
     try {
-      await this.memory?.afterTurn(roomId, requestOptions);
+      await this.memory?.afterTurn(roomId, requestOptions, onMemorySummary);
     } catch (error) {
       console.warn(
         '발화는 저장했지만 기억 요약에 실패했습니다:',
         error instanceof Error ? error.message : error,
       );
     }
-    return saved;
+    return { ...saved, memoryCount: memories.length };
+  }
+
+  async flushMemory(roomId: string, personaId?: string, onSummary?: () => void): Promise<void> {
+    await this.memory?.flush(roomId, personaId, onSummary);
   }
 
   async rateMessage(input: NewRating): Promise<Rating> {

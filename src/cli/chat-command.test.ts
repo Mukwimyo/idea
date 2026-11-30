@@ -10,6 +10,8 @@ describe('대화 명령 해석', () => {
     ['/next 10', { kind: 'next', count: 10 }],
     ['/who  윤 해온', { kind: 'who', name: '윤 해온' }],
     ['/leave 등대지기', { kind: 'leave', name: '등대지기' }],
+    ['/memory 윤 해온', { kind: 'memory', name: '윤 해온' }],
+    ['/remember', { kind: 'remember' }],
     ['/join yun-haeon', { kind: 'join', slug: 'yun-haeon' }],
     ['/quit', { kind: 'quit' }],
     [
@@ -36,6 +38,8 @@ describe('대화 명령 해석', () => {
     '/next 1 2',
     '/who',
     '/leave',
+    '/memory',
+    '/remember 지금',
     '/join a b',
     '/rate good',
     '/rate 3 maybe 사유',

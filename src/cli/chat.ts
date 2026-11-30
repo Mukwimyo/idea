@@ -1,13 +1,15 @@
 import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
-import { parseArgs } from 'node:util';
-import type { DialogueConfig } from '../config.js';
+import { parseArgs, styleText } from 'node:util';
+import type { NpcConfig } from '../config.js';
 import { RoomService } from '../dialogue/room-service.js';
 import { chooseSpeaker, participantName } from '../dialogue/speaker.js';
 import { loadLLMConfig, OpenAICompatibleProvider } from '../llm/index.js';
 import type { DialogueParticipant, Message, NpcStore, Room } from '../store/types.js';
 import { parseChatCommand } from './chat-command.js';
+import type { ChatCommand } from './chat-command.js';
 import { findPersona, printError, runCli } from './common.js';
+import { listMemories, memoryDisabled, showMemories } from './memory.js';
 import { seedMemoryStore } from './seed.js';
 
 const usage =
@@ -46,21 +48,91 @@ async function createRoom(args: string[], store: NpcStore): Promise<Room> {
   return room;
 }
 
-function showMessage(message: Message, participants: DialogueParticipant[]): void {
+function showMessage(
+  message: Message,
+  participants: DialogueParticipant[],
+  memoryCount?: number,
+): void {
   const author = participants.find(({ id }) => id === message.participant_id);
+  const memory = memoryCount === undefined ? '' : styleText('dim', ` · 기억 ${memoryCount}`);
   console.log(
-    `[${message.id}] ${author ? participantName(author) : '알 수 없는 참여자'}: ${message.content}`,
+    `[${message.id}] ${author ? participantName(author) : '알 수 없는 참여자'}: ${message.content}${memory}`,
   );
 }
 
-async function converse(room: Room, store: NpcStore, config: DialogueConfig): Promise<void> {
+type MemoryCommand = Extract<ChatCommand, { kind: 'memory' | 'remember' | 'leave' | 'quit' }>;
+
+export async function handleMemoryCommand(
+  command: MemoryCommand,
+  roomId: string,
+  store: Pick<NpcStore, 'listParticipants' | 'listMemories' | 'leaveParticipant'>,
+  enabled: boolean,
+  flush: RoomService['flushMemory'],
+): Promise<void> {
+  if (!enabled && command.kind !== 'leave') {
+    console.log(memoryDisabled);
+    return;
+  }
+  if (command.kind === 'remember' || command.kind === 'quit') {
+    await flush(roomId);
+    return;
+  }
+  const matches = (await store.listParticipants(roomId)).filter(
+    (member) =>
+      (command.kind !== 'leave' || member.left_at === null) &&
+      [
+        participantName(member),
+        member.persona?.slug,
+        ...(member.persona?.version.profile.aliases ?? []),
+      ].includes(command.name),
+  );
+  if (command.kind === 'memory') {
+    const ids = new Set(matches.flatMap(({ persona_id }) => (persona_id ? [persona_id] : [])));
+    const [personaId] = ids;
+    if (ids.size !== 1 || !personaId) {
+      throw new Error('기억을 볼 NPC를 한 명으로 지정해 주세요. slug로도 지정할 수 있습니다.');
+    }
+    showMemories((await listMemories(store, personaId)).slice(0, 10));
+    return;
+  }
+  const [participant] = matches;
+  if (matches.length !== 1 || !participant) {
+    throw new Error('나갈 참여자를 한 명으로 지정해 주세요. NPC는 slug로도 지정할 수 있습니다.');
+  }
+  await store.leaveParticipant(roomId, participant.id);
+  console.log(`${participantName(participant)} 퇴장`);
+  if (participant.persona_id === null) return;
+  if (enabled) await flush(roomId, participant.persona_id);
+  else console.log(memoryDisabled);
+}
+
+function summaryStatus(): () => void {
+  let shown = false;
+  return () => {
+    if (shown) return;
+    console.log('(기억 정리 중…)');
+    shown = true;
+  };
+}
+
+async function converse(room: Room, store: NpcStore, config: NpcConfig): Promise<void> {
   const roomId = room.id;
   let service: RoomService | undefined;
+  const roomService = () =>
+    (service ??= new RoomService(store, new OpenAICompatibleProvider(loadLLMConfig()), config));
+  const flush: RoomService['flushMemory'] = (id, personaId) =>
+    roomService().flushMemory(id, personaId, summaryStatus());
   async function generate(count: number, speaker?: string): Promise<void> {
-    service ??= new RoomService(store, new OpenAICompatibleProvider(loadLLMConfig()), config);
     for (let index = 0; index < count; index++) {
-      const { message } = await service.runTurn(roomId, speaker ? { speaker } : {});
-      showMessage(message, await store.listParticipants(roomId));
+      const { message, memoryCount } = await roomService().runTurn(roomId, {
+        ...(speaker ? { speaker } : {}),
+        onMemorySummary: summaryStatus(),
+      });
+      showMessage(
+        message,
+        await store.listParticipants(roomId),
+        config.memory.enabled ? memoryCount : undefined,
+      );
     }
   }
 
@@ -72,7 +144,7 @@ async function converse(room: Room, store: NpcStore, config: DialogueConfig): Pr
     console.log('이미 닫힌 대화방입니다.');
     return;
   }
-  console.log('대화 명령은 /next, /who, /rate, /leave, /join, /quit 입니다.');
+  console.log('대화 명령은 /next, /who, /rate, /memory, /remember, /leave, /join, /quit 입니다.');
 
   const rl = createInterface({ input: stdin, output: stdout, prompt: '> ' });
   try {
@@ -80,8 +152,15 @@ async function converse(room: Room, store: NpcStore, config: DialogueConfig): Pr
     for await (const line of rl) {
       try {
         const command = parseChatCommand(line);
-        if (command.kind === 'quit') break;
-        if (command.kind !== 'empty') {
+        if (command.kind === 'quit') {
+          await handleMemoryCommand(command, roomId, store, config.memory.enabled, flush).catch(
+            printError,
+          );
+          break;
+        }
+        if (command.kind === 'memory' || command.kind === 'remember' || command.kind === 'leave') {
+          await handleMemoryCommand(command, roomId, store, config.memory.enabled, flush);
+        } else if (command.kind !== 'empty') {
           const members = await store.listParticipants(roomId);
           const active = members.filter(({ left_at }) => left_at === null);
           const user = active.find(({ persona }) => persona === null);
@@ -125,23 +204,6 @@ async function converse(room: Room, store: NpcStore, config: DialogueConfig): Pr
               console.log(`[${message.id}] 평가를 저장했습니다.`);
               break;
             }
-            case 'leave': {
-              const matches = active.filter((member) =>
-                [
-                  participantName(member),
-                  member.persona?.slug,
-                  ...(member.persona?.version.profile.aliases ?? []),
-                ].includes(command.name),
-              );
-              if (matches.length !== 1 || !matches[0]) {
-                throw new Error(
-                  '나갈 참여자를 한 명으로 지정해 주세요. NPC는 slug로도 지정할 수 있습니다.',
-                );
-              }
-              await store.leaveParticipant(roomId, matches[0].id);
-              console.log(`${participantName(matches[0])} 퇴장`);
-              break;
-            }
             case 'join': {
               const persona = findPersona(await store.listPersonas(), command.slug);
               if (active.some(({ persona_id }) => persona_id === persona.id)) {
@@ -163,11 +225,7 @@ async function converse(room: Room, store: NpcStore, config: DialogueConfig): Pr
   }
 }
 
-export async function runChat(
-  args: string[],
-  store: NpcStore,
-  config: DialogueConfig,
-): Promise<void> {
+export async function runChat(args: string[], store: NpcStore, config: NpcConfig): Promise<void> {
   const [command, ...rest] = args;
   if (command === 'rooms' && !rest.length) {
     const rooms = await store.listRooms();

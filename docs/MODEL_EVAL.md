@@ -112,6 +112,14 @@
 - 세계관에 없는 현대 표현("기상청 웹사이트")
 - 출력 형식 확인은 `scripts/model-eval.ts`가 외국어(일본 문자·한자·영어 단어)를 센다
 
+## D-015-C 기억 평가
+
+`npx tsx scripts/memory-eval.ts`는 기본 모델 `exaone3.5:7.8b`로 요약 장면 3개와 방 간 회상 장면을 각각 5회 실행한다. 결과는 `data/memory-eval/`에 저장한다.
+
+- 요약: 대화와 요약 원문을 대조해 대화에 없던 내용이 몇 건 나왔는지 기록한다. 보고서는 형식 오류 응답과 줄 수를 집계한다.
+- 회상: 방 A 기억이 방 B에서 선택됐는지 보고, 약속의 시각과 장소가 실제 답변에 나오는지 확인한다. 보고서의 bigram 유사도를 최소 관련도 0.1과 비교한다. 임베딩 없이 시험하려면 `EMBEDDING_MODEL`을 빈 값으로 실행한다.
+- 실제 모델 결과 및 긴 대화의 컨텍스트 한도는 시험 후 여기에 기록한다.
+
 ## 출처
 
 - [Ollama Models List 2026: Best Models by VRAM](https://computingforgeeks.com/ollama-models-cheat-sheet/)

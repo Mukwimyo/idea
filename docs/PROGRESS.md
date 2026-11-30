@@ -17,14 +17,15 @@
 - D-012 추가: 생각 분량 옵션 `LLM_REASONING_EFFORT` (qwen3용)
 - D-002 결정: `exaone3.5:7.8b`. 라이선스 제약은 사용자가 "일단 이대로" 수용(2026-11-30). `.env` 모델 설정 완료(사용자)
 - 3060 PC Ollama: `D:\Ollama\app`에 설치, 모델 `D:\Ollama\models`. 설치 직후 앱이 서버를 못 띄워서 `ollama serve`를 직접 실행 중. 재부팅 후 앱이 D 경로로 서버를 띄우는지 확인 필요
-- 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/memory/`, `src/cli/`, `src/config.ts`. 테스트 170개 통과. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
-- D-015-B 구현(`codex/d-015-b`): 인물별 요약과 진행 저장, 기억 검색, 임베딩 공급자, 대화 프롬프트 v4, 두 저장소와 설정을 추가했다. 임베딩이 없는 후보(종료 이벤트 포함)는 bigram으로 비교한다. 기억 글자 한도는 날짜가 붙은 각 줄과 줄바꿈을 센다. 상대 시각은 경과한 24시간 단위로 표시한다. `MemoryService.flush`는 여러 묶음으로 나눠 남은 발화를 처리한다.
+- 소스 코드: `src/llm/`, `src/persona/`, `src/knowledge/`, `src/dialogue/`, `src/store/`(메모리·Supabase), `src/memory/`, `src/cli/`, `src/config.ts`. 테스트 187개 통과. `@supabase/supabase-js` 2.106.2 (첫 런타임 의존성). 진입점은 아직 LLM을 쓰지 않음
+- PR #16 (D-015-B): 병합됨. 인물별 요약과 진행 저장, 기억 검색, 임베딩 공급자, 대화 프롬프트 v4, 두 저장소와 설정을 추가했다. 임베딩이 없는 후보(종료 이벤트 포함)는 bigram으로 비교한다. 기억 글자 한도는 날짜가 붙은 각 줄과 줄바꿈을 센다. 상대 시각은 경과한 24시간 단위로 표시한다. `MemoryService.flush`는 여러 묶음으로 나눠 남은 발화를 처리한다.
+- PR #17 (D-015-C): 기억 관리·대화 CLI와 요약·회상 평가 스크립트를 연결했다. 대화의 `/memory`는 그 방에 참여한 적 있는 NPC를 대상으로 한다. NPC 퇴장 시에는 먼저 퇴장을 기록해 요약할 발화 범위를 확정한다.
 
 ## 다음 작업
 
 1. **D-002 모델**: `exaone3.5:7.8b`로 결정(사용자). 남은 일: 5060 PC에서 확인. 라이선스 제약(연구 목적만, 출력으로 다른 모델 학습 금지 → D-010-3 영향)은 DESIGN D-002
 2. **프롬프트 개선**: v3 적용(v3b + 온도 0.5). 남은 문제: 지어내기 약 40%, 일부 상담원 문장. 8B 모델 한계에 가까워, 더 다듬으려면 기억(D-004 2단계)이나 12GB용 큰 모델을 검토한다 (`docs/MODEL_EVAL.md` "프롬프트 v3"
-3. **D-015 기억**: 설계 확정(`docs/DESIGN.md` D-015). PR #15 (D-015-A 마이그레이션): **IDEA WIKI 적용 완료**(2026-11-30, 사용자 승인, 이름 `npc_memory`). `save_memories` 8개 경로와 `save_generated_turn`의 `memory_ids` 저장을 롤백 블록으로 확인. 다음은 D-015-B 리뷰와 D-015-C(CLI 연결·실제 모델 요약과 회상 시험). 3060 PC에 `bge-m3` 받음. 남은 사용자 작업: 5060 PC에서 `ollama pull bge-m3`
+3. **D-015 기억**: 설계 확정(`docs/DESIGN.md` D-015). PR #15 (D-015-A 마이그레이션): **IDEA WIKI 적용 완료**(2026-11-30, 사용자 승인, 이름 `npc_memory`). `save_memories` 8개 경로와 `save_generated_turn`의 `memory_ids` 저장을 롤백 블록으로 확인. B·C 병합. **남은 일: 실제 EXAONE 요약·회상 시험** `npx tsx scripts/memory-eval.ts` (2026-11-30 첫 실행은 PC 메모리 부족으로 Claude Code가 중단시킴. 다른 프로그램을 줄이고 다시 실행). 결과를 `docs/MODEL_EVAL.md` "D-015-C 기억 평가"에 적고, 최소 관련도·요약 프롬프트를 조정한다. 3060 PC에 `bge-m3` 받음. 남은 사용자 작업: 5060 PC에서 `ollama pull bge-m3`
 
 ## 협업 모델 (2026-11-30 사용자 지시)
 
