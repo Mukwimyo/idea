@@ -633,6 +633,12 @@ npm run memory -- forget <id>           # 보관(archived_at)
 3. **D-015-C** `SupabaseStore` 확장 + CLI + `scripts/memory-eval.ts`. 시험: (1) 요약 — 예시 대화 3개를 EXAONE으로 5회씩 요약해 "대화에 없는 내용"·형식 오류 수를 센다 (2) 회상 — 방 A에서 약속한 일을 방 B에서 물었을 때 기억해 내는지 5회. 결과는 `docs/MODEL_EVAL.md`에 적는다
 - 사용자 작업: 두 PC에서 `ollama pull bge-m3` (D 드라이브 모델 경로에 받힌다)
 
+#### 구현 메모 (2026-11-30, D-015-A 리뷰)
+
+- `save_memories`는 방·인물별 advisory 잠금(`pg_advisory_xact_lock`)으로 진행 행이 없을 때의 첫 요약 경합을 막는다. 기억이 0개여도 진행을 기록한다. 반환 JSON의 발화 ID는 문자열이다
+- `save_generated_turn`은 시그니처를 유지하고 `p_generation.memory_ids`(없으면 빈 배열)를 저장한다
+- Claude 리뷰에서 추가: `memory_progress`의 `room_id`·`persona_id` 외래 키(삭제 시 cascade), `p_new_last_message_id`가 null이면 PNC09
+
 #### 열린 질문 (구현하면서 정한다)
 
 - 요약 대상 발화가 많을 때(오래 쓴 방) 한 번에 넣을 수 있는 양 — Ollama 컨텍스트 길이(D-012 "알려진 제약")와 함께 D-015-C 시험에서 정한다
