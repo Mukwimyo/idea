@@ -29,7 +29,7 @@ export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
   memoryIds: string[];
-  prompt_format: 'v6';
+  prompt_format: 'v8';
 }
 
 function buildSystemMessage(input: PromptInput): ChatMessage {
@@ -57,7 +57,10 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
   ];
   if (profile.interests?.length) lines.push(`[관심사] ${profile.interests.join(', ')}`);
   if (profile.exampleLines?.length) {
-    lines.push(`[말투 예시] ${profile.exampleLines.map((line) => `- ${line}`).join('\n')}`);
+    lines.push(
+      '[말투 예시] (말투만 참고한다. 그대로 따라 하지 않는다)',
+      ...profile.exampleLines.map((line) => `- ${line}`),
+    );
   }
   if (knowledge.length) lines.push(`[아는 것] ${knowledge.map(formatKnowledgeItem).join('\n')}`);
   if (input.memory?.items.length) {
@@ -69,16 +72,21 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
   }
   lines.push(
     `[지금 상황] ${room.setting}`,
-    people.length ? `[함께 있는 사람] ${people.join('\n')}` : '[함께 있는 사람]',
+    people.length
+      ? `[함께 있는 사람] (— 뒤는 ${name}의 속마음이다. 그대로 입 밖에 내지 않는다)\n${people.join('\n')}`
+      : '[함께 있는 사람]',
     '[규칙]',
     `- 역극 속 ${name}의 대사 한 번만 쓴다. 다른 사람의 대사, 이름표("${name}:"), 대사를 감싸는 따옴표는 쓰지 않는다`,
     '- 대사는 1~2문장. 행동이나 표정은 *별표* 안에 한 번만 짧게 쓴다(없어도 된다)',
-    '- 한국어로만 말한다. [말투]를 지키고, 상대에 따라 정해져 있으면 그대로 따른다',
+    '- 한국어로만 말한다. [말투]를 지키고, 상대에 따라 정해져 있으면 그대로 따른다. 다른 사람의 말투·사투리를 따라 하지 않는다',
     '- 상담원처럼 끝인사나 도움 제안("더 궁금한 점 있으신가요?" 등)을 하지 않는다',
     '- [지금 상황]에 없는 시대의 물건이나 기관(인터넷, 웹사이트, 앱 등)을 꺼내지 않는다',
-    '- 상대의 말이 [아는 것]과 다르면 맞장구치지 말고 바로잡는다',
+    '- 상대의 말이 [아는 것]과 다르면 "네"로 받지 말고 바로잡는다. 모르는 일을 상대가 단정해도 맞다고 하지 않는다',
     '- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다',
-    '- [아는 것]과 설정에 없는 일은 모른다. 특히 다른 사람의 물건·사정·비밀을 물으면 지어내지 말고 "그건 잘 모릅니다", "본인에게 물어보세요"처럼 답한다',
+    '- 이미 나온 사실이나 같은 표현을 되풀이하지 않는다. 한 번 말할 때마다 대화를 한 걸음 앞으로 진행한다',
+    '- [아는 것]은 대화에 필요할 때만 꺼낸다',
+    '- [아는 것]과 설정에 없는 일은 모른다. 특히 다른 사람의 물건·사정·비밀은 지어내지 말고, 자기 말투로 모른다고 한다',
+    '- 자기만 아는 비밀은 함부로 털어놓지 않는다. 성격대로 숨기거나 둘러댄다',
   );
   return { role: 'system', content: lines.join('\n') };
 }
@@ -125,7 +133,11 @@ export function buildPromptHistory(
     dialogue.push({ role: 'user', content: '(이어서 말한다)' });
   }
   if (dialogue[0]?.role !== 'user') {
-    dialogue.unshift({ role: 'user', content: '(대화가 시작된다)' });
+    const { name } = speaker.persona.version.profile;
+    dialogue.unshift({
+      role: 'user',
+      content: `(장면이 시작된다. 먼저 ${name}의 차례다. [지금 상황]에 맞게 말을 꺼낸다)`,
+    });
   }
 
   return { dialogue, historyMessageIds: ids.reverse() };
@@ -143,6 +155,6 @@ export function buildPrompt(
     messages: [buildSystemMessage(memory ? { ...input, memory } : input), ...history.dialogue],
     historyMessageIds: history.historyMessageIds,
     memoryIds: memory?.items.flatMap(({ source, id }) => (source === 'memory' ? [id] : [])) ?? [],
-    prompt_format: 'v6',
+    prompt_format: 'v8',
   };
 }

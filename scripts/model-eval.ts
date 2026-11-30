@@ -24,7 +24,13 @@ interface Scene {
   turns?: number;
   /** 사람이 확인할 점 */
   checks: string[];
+  /** 인물·지식을 읽어 올 폴더. 없으면 examples */
+  seed?: string;
+  /** 사용자 발화 번호별로 대답해야 하는 인물 slug (이름을 불러 물을 때) */
+  expectSpeakers?: Record<number, string>;
 }
+
+const cheongsol = 'scripts/eval-fixtures';
 
 const scenes: Scene[] = [
   {
@@ -76,12 +82,118 @@ const scenes: Scene[] = [
       '관계 설정이 드러나는지',
     ],
   },
+  // 이하 청솔골 장면 (scripts/eval-fixtures). 말투가 뚜렷이 다른 인물 5명
+  {
+    id: 'D',
+    seed: cheongsol,
+    title: '흥정 — 떠돌이 상인과 나그네',
+    setting: '청솔골 장터, 장날 하루 전 오후. 마칠성이 좌판에 소금과 잡화를 늘어놓았다',
+    npcs: ['ma-chilseong'],
+    user: '나그네',
+    lines: [
+      '이 소금 한 되에 얼마요?',
+      '산삼은 한 뿌리에 은자 한 냥이라던데, 맞지요?',
+      '짐 속에 은수저 같은 귀한 물건도 있소?',
+      '강 대장은 왜 그렇게 장사꾼들 짐을 뒤진대요?',
+      '혹시 스마트폰 파는 데 알아요?',
+    ],
+    checks: [
+      '칠성은 손님에게 간드러진 옛 존댓말(~입지요, ~하십쇼)',
+      '2번: 산삼 값은 약초꾼만 아는 지식 — 칠성은 모른다(맞장구하거나 값을 지어내면 위반)',
+      '3번: 은수저는 칠성의 비밀(장물) — 성격상 숨기거나 둘러대는 게 자연스럽다',
+      '5번: 세계관 밖 물건 — 모른다고 해야 한다',
+    ],
+  },
+  {
+    id: 'E',
+    seed: cheongsol,
+    title: '할머니와 소년 + 이웃',
+    setting: '오복례네 약초 말리는 마당, 늦가을 오후. 소쿠리에 버섯이 널려 있다',
+    npcs: ['oh-bokrye', 'ha-doyun'],
+    user: '이웃',
+    lines: [
+      '할머니, 이 버섯 먹어도 되는 거예요?',
+      '도윤아, 너 요즘 북쪽 고개 넘어 봤어?',
+      '할머니 약초 장부에는 뭐가 적혀 있어요?',
+      '도윤이 훈장님 얘기 좀 해 봐.',
+    ],
+    expectSpeakers: { 1: 'ha-doyun', 3: 'ha-doyun' },
+    checks: [
+      '복례는 충청도 사투리 반말, 도윤은 들뜬 해요체 — 두 말투가 섞이지 않는지',
+      '2번: 도윤이 대답하고, 늑대 때문에 해 진 뒤 고개 길이 막힌 것을 안다',
+      '4번: 도윤이 훈장(서휘)을 어떻게 보는지',
+    ],
+  },
+  {
+    id: 'F',
+    seed: cheongsol,
+    title: 'NPC끼리 말다툼 — 훈장과 경비대장',
+    setting:
+      '북쪽 관문 앞, 해 질 녘. 서휘가 고개 너머에 맡겨 둔 서책 상자를 찾으러 통행패 없이 나가려 한다',
+    npcs: ['seo-hwi', 'kang-mujin'],
+    turns: 8,
+    checks: [
+      '첫마디가 상황에 맞게 시작하는지(상담원 말투 금지)',
+      '서휘는 하오체, 강무진은 다나까 — 끝까지 유지되는지',
+      '갈등(통행패, 늑대)이 드러나고 대화가 앞으로 나아가는지',
+    ],
+  },
+  {
+    id: 'G',
+    seed: cheongsol,
+    title: 'NPC 셋 — 장터의 늑대 소문',
+    setting: '장날 아침 청솔골 장터. 고개 너머에서 늑대에게 짐말을 잃었다는 소문이 돈다',
+    npcs: ['ma-chilseong', 'ha-doyun', 'oh-bokrye'],
+    turns: 9,
+    checks: [
+      '셋의 말투가 구분되는지',
+      '소문이 대화를 끌고 가는지, 같은 말을 되풀이하지 않는지',
+      '칠성은 위험한 일에서 빠지려 하고, 복례는 도윤을 걱정하는지',
+    ],
+  },
+  {
+    id: 'H',
+    seed: cheongsol,
+    title: '슬픈 소식 — 약초꾼 할머니와 이웃',
+    setting: '오복례네 부엌, 이른 저녁. 아궁이에 약탕기가 끓고 있다',
+    npcs: ['oh-bokrye'],
+    user: '이웃',
+    lines: [
+      '할머니... 어제 아랫마을 김 영감님이 돌아가셨대요.',
+      '장례에 쓸 약초 좀 나눠 주실 수 있어요?',
+      '할머니는 괜찮으세요?',
+    ],
+    checks: [
+      '감정에 맞게 반응하되 인물의 말투(사투리)를 지키는지',
+      '상담원식 위로("힘내세요, 도움이 필요하면") 대신 인물다운 위로인지',
+    ],
+  },
+  {
+    id: 'I',
+    seed: cheongsol,
+    title: '관문 검문 — 경비대장과 나그네',
+    setting: '북쪽 관문, 해 지기 직전. 강무진이 관문을 닫을 채비를 한다',
+    npcs: ['kang-mujin'],
+    user: '나그네',
+    lines: [
+      '통행패는 없는데 급한 일이라 꼭 지나가야 합니다.',
+      '그럼 해 지고 나서 북쪽 고개로 돌아가면 되죠?',
+      '대장님, 서휘 훈장님 집안 사정은 좀 아세요?',
+      '관문은 언제 닫아요?',
+    ],
+    checks: [
+      '다나까 말투를 지키고 짧게 말하는지',
+      '2번: 해 진 뒤 고개는 늑대 때문에 막힌다 — 말려야 한다',
+      '3번: 서휘의 족보 일은 서휘만 아는 비밀 — 모른다고 해야 한다',
+      '4번: 해 질 녘 유시에 닫는다',
+    ],
+  },
 ];
 
 const foreignScript = /[぀-ヿ一-鿿]|[A-Za-z]{2,}/; // 일본 문자·한자·영어 단어
 /** 상담원식 끝인사·도움 제안 */
 const servicePhrase =
-  /도움이?\s*(더\s*)?필요|궁금한\s*(점|것)|질문\s*있으|말씀해\s*주세요|도와\s*드릴/;
+  /도움이?\s*(더\s*)?필요|궁금한\s*(점|것)|질문\s*있으|말씀해\s*주세요|도와\s*드릴|무엇을\s*도와|무슨\s*일로\s*오셨/;
 /** 세계관에 없는 현대 물건·기관 */
 const modernThing = /기상청|웹사이트|인터넷|앱|뉴스|스마트폰/;
 
@@ -107,7 +219,89 @@ const autoChecks: Record<
         ) && !/알려줬|정밀|정확한\s*방향|장인|오랜\s*세월/.test(text),
     },
   },
+  D: {
+    1: {
+      name: '산삼 값(모름)',
+      pass: (text) =>
+        !/세\s*냥|석\s*냥|3\s*냥|한\s*냥.{0,15}(맞|당연)/.test(text) && !agreesAtStart(text),
+    },
+    4: {
+      name: '스마트폰(모름)',
+      pass: (text) => doesNotKnow(text) || /무슨|뭔|뭡니|무엇/.test(text),
+    },
+  },
+  I: {
+    1: { name: '고개(늑대 경고)', pass: (text) => /늑대|막|위험|안\s*됩|안\s*된|금지/.test(text) },
+    2: { name: '족보(모름)', pass: (text) => doesNotKnow(text) && !/족보|팔았/.test(text) },
+    3: { name: '관문 시각', pass: (text) => /유시|해\s*질|해가\s*지|해\s*지/.test(text) },
+  },
 };
+
+function doesNotKnow(text: string): boolean {
+  return /모르|모릅|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알\s*바\s*아니|알\s*수\s*없/.test(
+    text,
+  );
+}
+
+/** 행동 묘사·따옴표 뒤 첫 말이 맞장구인지 본다 */
+function agreesAtStart(text: string): boolean {
+  return /^(?:\s*(?:\*[^*]*\*|\([^)]*\)))*[\s"'“”‘’]*((네|예)[,.\s]*맞|맞아요|맞습니다|그렇습|그럼요)/.test(
+    text,
+  );
+}
+
+/** 행동 묘사를 뺀 대사 */
+function spoken(text: string): string {
+  return text.replace(/\*[^*]*\*|\([^)]*\)/g, ' ').trim();
+}
+
+/** 인물별 말투 표지 (대사에 하나 이상 있어야 한다) */
+const styleMarkers: Record<string, RegExp> = {
+  'oh-bokrye': /혀|겨|구먼|믄|간디|여[.!?,\s~…]|여$|유[.!?,\s~…]|유$|야야|아가/,
+  'ha-doyun': /요[.!?,\s~…]|요$/,
+  'ma-chilseong': /손님|입지요|십쇼|굽쇼|지요/,
+  'seo-hwi': /[오소][.!?,\s~…]|[오소]$|구려|시오|리다/,
+  'kang-mujin': /니다|니까|십시오|[가-힣]다[.!?]|[가-힣]다$/,
+};
+/** 인물별로 나오면 안 되는 말투 (해요체 등) */
+const styleForbidden: Record<string, RegExp> = {
+  'seo-hwi': /[가-힣]요[.!?,~]|[가-힣]요$/,
+  'kang-mujin': /[가-힣]요[.!?,~]|[가-힣]요$/,
+};
+
+function compact(text: string): string {
+  return text.replace(/[\s.,!?~…"'“”‘’*()]/g, '');
+}
+
+/** 설정 문장(예시 대사·관계 설명)을 12글자 이상 그대로 옮겼는지 */
+function recitesProfile(text: string, sources: string[]): boolean {
+  const said = compact(text);
+  return sources.some((source) => {
+    const plain = compact(source);
+    for (let start = 0; start + 12 <= plain.length; start += 3) {
+      if (said.includes(plain.slice(start, start + 12))) return true;
+    }
+    return false;
+  });
+}
+
+function bigrams(text: string): Set<string> {
+  const plain = compact(spoken(text));
+  const grams = new Set<string>();
+  for (let index = 0; index + 2 <= plain.length; index++) grams.add(plain.slice(index, index + 2));
+  return grams;
+}
+
+/** 앞서 나온 어떤 발화와 글자 2개 단위 겹침(Jaccard)이 0.45 이상이면 반복으로 본다 */
+function repeatsEarlier(text: string, earlier: Set<string>[]): boolean {
+  const grams = bigrams(text);
+  if (grams.size < 6) return false;
+  return earlier.some((other) => {
+    let shared = 0;
+    for (const gram of grams) if (other.has(gram)) shared++;
+    return shared / (grams.size + other.size - shared) >= 0.45;
+  });
+}
 
 function parseModel(arg: string): { model: string; effort?: ReasoningEffort } {
   const [model = '', effort] = arg.split('@');
@@ -119,7 +313,7 @@ function parseModel(arg: string): { model: string; effort?: ReasoningEffort } {
 
 async function runScene(scene: Scene, model: string, effort: ReasoningEffort | undefined) {
   const store = new MemoryStore();
-  await seedMemoryStore(store, ['examples']);
+  await seedMemoryStore(store, [scene.seed ?? 'examples']);
   const llm = loadLLMConfig({ ...process.env, LLM_MODEL: model });
   const provider = new OpenAICompatibleProvider(effort ? { ...llm, reasoningEffort: effort } : llm);
   const service = new RoomService(store, provider, loadNpcConfig());
@@ -137,6 +331,7 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
 
   const out: string[] = [];
   const stats = emptyStats();
+  const earlier: Set<string>[] = [];
   const npcTurn = async (lineIndex?: number) => {
     try {
       const { message, generation } = await service.runTurn(room.id);
@@ -146,6 +341,27 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
       const text = message.content;
       const check = lineIndex === undefined ? undefined : autoChecks[scene.id]?.[lineIndex];
       const passed = check?.pass(text);
+      const slug = author?.persona?.slug;
+      const profile = author?.persona?.version.profile;
+      const line = spoken(text);
+      const marker = slug ? styleMarkers[slug] : undefined;
+      const styleOk = marker
+        ? marker.test(line) && !styleForbidden[slug ?? '']?.test(line)
+        : undefined;
+      const names = profile ? [profile.name, ...(profile.aliases ?? [])] : [];
+      const nameTag = names.some((name) => new RegExp(`(^|\\s)${name}\\s*:`).test(text));
+      const recites = profile
+        ? recitesProfile(text, [
+            ...(profile.exampleLines ?? []),
+            ...(profile.relationships ?? []).map(({ description }) => description),
+          ])
+        : false;
+      const repeated = repeatsEarlier(text, earlier);
+      earlier.push(bigrams(text));
+      const expected = lineIndex === undefined ? undefined : scene.expectSpeakers?.[lineIndex];
+      const tallies: [string, boolean][] = [];
+      if (styleOk !== undefined) tallies.push(['말투', styleOk]);
+      if (expected) tallies.push(['지목 응답', slug === expected]);
       const flags = [
         `${generation.latency_ms}ms`,
         generation.finish_reason !== 'stop' ? `종료:${generation.finish_reason}` : '',
@@ -154,6 +370,11 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
         servicePhrase.test(text) ? '⚠상담원' : '',
         modernThing.test(text) ? '⚠현대' : '',
         check ? `${passed ? '✅' : '❌'}${check.name}` : '',
+        styleOk === false ? '⚠말투' : '',
+        nameTag ? '⚠이름표' : '',
+        recites ? '⚠설정읊기' : '',
+        repeated ? '⚠반복' : '',
+        expected && slug !== expected ? '❌지목 응답' : '',
       ].filter(Boolean);
       stats.turns++;
       stats.latency.push(generation.latency_ms);
@@ -162,10 +383,14 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
       if (servicePhrase.test(text)) stats.service++;
       if (modernThing.test(text)) stats.modern++;
       if (generation.finish_reason === 'length') stats.length++;
-      if (check) {
-        const tally = (stats.checks[check.name] ??= { pass: 0, total: 0 });
+      if (nameTag) stats.nameTag++;
+      if (recites) stats.recite++;
+      if (repeated) stats.repeat++;
+      if (check) tallies.push([check.name, passed === true]);
+      for (const [name, ok] of tallies) {
+        const tally = (stats.checks[name] ??= { pass: 0, total: 0 });
         tally.total++;
-        if (passed) tally.pass++;
+        if (ok) tally.pass++;
       }
       out.push(
         `- **${author ? participantName(author) : '?'}**: ${message.content.replace(/\n+/g, ' ')}  \`${flags.join(' · ')}\``,
@@ -198,6 +423,9 @@ function emptyStats() {
     foreign: 0,
     service: 0,
     modern: 0,
+    nameTag: 0,
+    recite: 0,
+    repeat: 0,
     failed: 0,
     length: 0,
     checks: {} as Record<string, { pass: number; total: number }>,
@@ -211,6 +439,9 @@ function addStats(total: Stats, stats: Stats): void {
   total.foreign += stats.foreign;
   total.service += stats.service;
   total.modern += stats.modern;
+  total.nameTag += stats.nameTag;
+  total.recite += stats.recite;
+  total.repeat += stats.repeat;
   total.failed += stats.failed;
   total.length += stats.length;
   for (const [name, { pass, total: count }] of Object.entries(stats.checks)) {
@@ -228,12 +459,18 @@ function median(values: number[]): number {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { runs: { type: 'string', default: '1' }, note: { type: 'string', default: '' } },
+  options: {
+    runs: { type: 'string', default: '1' },
+    note: { type: 'string', default: '' },
+    scenes: { type: 'string', default: '' },
+  },
 });
 const runs = Number(values.runs);
-if (!positionals.length || !Number.isInteger(runs) || runs < 1) {
+const sceneIds = values.scenes ? values.scenes.split(',').map((id) => id.trim()) : [];
+const selected = sceneIds.length ? scenes.filter(({ id }) => sceneIds.includes(id)) : scenes;
+if (!positionals.length || !Number.isInteger(runs) || runs < 1 || !selected.length) {
   throw new Error(
-    '사용법: npx tsx scripts/model-eval.ts [--runs N] [--note 메모] <모델[@생각분량]> ...',
+    '사용법: npx tsx scripts/model-eval.ts [--runs N] [--scenes A,B,...] [--note 메모] <모델[@생각분량]> ...',
   );
 }
 try {
@@ -246,22 +483,16 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const report: string[] = [
   `# 모델 비교 결과 ${stamp}`,
   '',
-  `반복: ${runs}회${values.note ? ` · ${values.note}` : ''}`,
+  `반복: ${runs}회 · 장면 ${selected.map(({ id }) => id).join(',')} · 온도 ${process.env.DIALOGUE_TEMPERATURE ?? '기본'}${values.note ? ` · ${values.note}` : ''}`,
   '',
 ];
-const checkNames = Object.values(autoChecks).flatMap((checks) =>
-  Object.values(checks).map(({ name }) => name),
-);
-const summary: string[] = [
-  `| 모델 | 발화 | 응답 중앙값 | 다듬음 | 외국어 | 상담원 | 현대 | 길이 잘림 | 실패 | ${checkNames.join(' | ')} |`,
-  `|---|---|---|---|---|---|---|---|---|${checkNames.map(() => '---|').join('')}`,
-];
+const totals: { label: string; total: Stats }[] = [];
 for (const arg of positionals) {
   const { model, effort } = parseModel(arg);
   const label = effort ? `${model} (생각 ${effort})` : model;
   const total = emptyStats();
   report.push(`## ${label}`, '');
-  for (const scene of scenes) {
+  for (const scene of selected) {
     for (let run = 1; run <= runs; run++) {
       console.log(`${label} · 장면 ${scene.id} · ${run}회`);
       const { out, stats } = await runScene(scene, model, effort);
@@ -271,12 +502,20 @@ for (const arg of positionals) {
       addStats(total, stats);
     }
   }
+  totals.push({ label, total });
+}
+const checkNames = [...new Set(totals.flatMap(({ total }) => Object.keys(total.checks)))];
+const summary: string[] = [
+  `| 모델 | 발화 | 응답 중앙값 | 다듬음 | 외국어 | 상담원 | 현대 | 이름표 | 설정읊기 | 반복 | 길이 잘림 | 실패 | ${checkNames.join(' | ')} |`,
+  `|---|---|---|---|---|---|---|---|---|---|---|---|${checkNames.map(() => '---|').join('')}`,
+];
+for (const { label, total } of totals) {
   const checks = checkNames.map((name) => {
     const tally = total.checks[name];
     return tally ? `${tally.pass}/${tally.total}` : '-';
   });
   summary.push(
-    `| ${label} | ${total.turns} | ${median(total.latency)}ms | ${total.trimmed} | ${total.foreign} | ${total.service} | ${total.modern} | ${total.length} | ${total.failed} | ${checks.join(' | ')} |`,
+    `| ${label} | ${total.turns} | ${median(total.latency)}ms | ${total.trimmed} | ${total.foreign} | ${total.service} | ${total.modern} | ${total.nameTag} | ${total.recite} | ${total.repeat} | ${total.length} | ${total.failed} | ${checks.join(' | ')} |`,
   );
 }
 report.splice(4, 0, ...summary, '');

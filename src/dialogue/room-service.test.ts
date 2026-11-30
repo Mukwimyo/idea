@@ -124,7 +124,7 @@ describe('RoomService', () => {
       .mockImplementationOnce(async (request) => {
         expect(onMemorySummary).toHaveBeenCalledTimes(1);
         const latest = (await store.listMessages(room.id)).at(-1);
-        expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v6' });
+        expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v8' });
         expect(request.messages[1]?.content).toContain('해진: 지도를 가져올게.');
         return reply('손님 | 해진은 지도를 가져오기로 했다.');
       });
@@ -185,7 +185,7 @@ describe('RoomService', () => {
     }
     chat.mockResolvedValue(reply('지도를 가져올게.'));
     const result = await disabled.runTurn(room.id);
-    expect(result.generation).toMatchObject({ prompt_format: 'v6', memory_ids: [] });
+    expect(result.generation).toMatchObject({ prompt_format: 'v8', memory_ids: [] });
     expect(result.snapshot.content).not.toContain('\n[기억]');
     expect(chat).toHaveBeenCalledTimes(1);
     expect(readMemories).not.toHaveBeenCalled();
@@ -216,7 +216,7 @@ describe('RoomService', () => {
       persona_version_id: version.id,
       prompt_snapshot_id: first.snapshot.id,
       history_message_ids: [last.id],
-      prompt_format: 'v6',
+      prompt_format: 'v8',
       provider: 'fake-model',
       model: 'resolved-model',
       options: { model: 'requested-model', temperature: 0.5, maxTokens: 300 },
