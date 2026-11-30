@@ -24,7 +24,7 @@ function reply(content: string, changes: Partial<ChatResponse> = {}): ChatRespon
   return {
     content,
     model: 'resolved-model',
-    options: { model: 'requested-model', temperature: 0.8, maxTokens: 300 },
+    options: { model: 'requested-model', temperature: 0.5, maxTokens: 300 },
     finishReason: 'stop',
     usage: { promptTokens: 35, completionTokens: 7 },
     latencyMs: 10.7,
@@ -72,10 +72,10 @@ describe('RoomService', () => {
       persona_version_id: version.id,
       prompt_snapshot_id: first.snapshot.id,
       history_message_ids: [last.id],
-      prompt_format: 'v2',
+      prompt_format: 'v3',
       provider: 'fake-model',
       model: 'resolved-model',
-      options: { model: 'requested-model', temperature: 0.8, maxTokens: 300 },
+      options: { model: 'requested-model', temperature: 0.5, maxTokens: 300 },
       finish_reason: 'stop',
       usage: { promptTokens: 35, completionTokens: 7 },
       latency_ms: 11,
@@ -103,7 +103,7 @@ describe('RoomService', () => {
     expect((await store.listMessages(room.id)).slice(-2)).toEqual([first.message, second.message]);
     expect(chat).toHaveBeenNthCalledWith(1, {
       model: 'requested-model',
-      temperature: 0.8,
+      temperature: 0.5,
       maxTokens: 300,
       messages: [
         { role: 'system', content: first.snapshot.content },
