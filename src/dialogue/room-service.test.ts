@@ -103,9 +103,11 @@ describe('RoomService', () => {
     expect(result.generation.history_message_ids).toEqual([latest.id]);
     expect(result.generation.memory_ids).toEqual([kept.id]);
     expect(result.memoryCount).toBe(2);
-    expect(result.snapshot.content).toContain('[기억] (지난 일 중 떠오르는 것. 오래된 순)');
-    expect(result.snapshot.content).toContain('- 오늘 지도 약속: 지난 행사');
-    expect(result.snapshot.content).toContain('- 오늘 지도 약속\n');
+    expect(result.snapshot.content).toContain(
+      '[기억] (지금은 11월 30일. 지난 일 중 떠오르는 것. 오래된 순)',
+    );
+    expect(result.snapshot.content).toContain('- (오늘 일) 지도 약속: 지난 행사');
+    expect(result.snapshot.content).toContain('- (오늘 일) 지도 약속\n');
     expect(result.snapshot.content).not.toContain('지도 약속 겹침');
     expect(result.snapshot.content).not.toContain('지도 약속 보관됨');
     expect((await store.getGeneration(result.message.id))?.memory_ids).toEqual([kept.id]);
@@ -122,9 +124,9 @@ describe('RoomService', () => {
       .mockImplementationOnce(async (request) => {
         expect(onMemorySummary).toHaveBeenCalledTimes(1);
         const latest = (await store.listMessages(room.id)).at(-1);
-        expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v4' });
+        expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v5' });
         expect(request.messages[1]?.content).toContain('해진: 지도를 가져올게.');
-        return reply('4 | 손님 | 지도를 가져오기로 했다.');
+        return reply('손님 | 해진은 지도를 가져오기로 했다.');
       });
     const result = await service.runTurn(room.id, { onMemorySummary });
     expect(chat).toHaveBeenCalledTimes(2);
@@ -140,7 +142,7 @@ describe('RoomService', () => {
     expect(onMemorySummary).not.toHaveBeenCalled();
     const earlier = (await store.listMemories(version.persona_id))[0];
     expect(next.generation.memory_ids).toEqual([earlier?.id]);
-    expect(next.snapshot.content).toContain('- 오늘 지도를 가져오기로 했다.');
+    expect(next.snapshot.content).toContain('- (오늘 일) 해진은 지도를 가져오기로 했다.');
   });
 
   it('요약에 실패해도 저장한 턴을 반환하고 다음 턴에 다시 요약한다', async () => {
@@ -168,7 +170,7 @@ describe('RoomService', () => {
     }
   });
 
-  it('기억 옵션이 꺼지면 검색과 요약 없이 v4 턴을 저장한다', async () => {
+  it('기억 옵션이 꺼지면 검색과 요약 없이 v5 턴을 저장한다', async () => {
     const { store, chat, provider, room, user } = await setup();
     const disabled = new RoomService(
       store,
@@ -183,8 +185,8 @@ describe('RoomService', () => {
     }
     chat.mockResolvedValue(reply('지도를 가져올게.'));
     const result = await disabled.runTurn(room.id);
-    expect(result.generation).toMatchObject({ prompt_format: 'v4', memory_ids: [] });
-    expect(result.snapshot.content).not.toContain('[기억] (지난 일 중 떠오르는 것. 오래된 순)');
+    expect(result.generation).toMatchObject({ prompt_format: 'v5', memory_ids: [] });
+    expect(result.snapshot.content).not.toContain('\n[기억]');
     expect(chat).toHaveBeenCalledTimes(1);
     expect(readMemories).not.toHaveBeenCalled();
     expect(readProgress).not.toHaveBeenCalled();
@@ -214,7 +216,7 @@ describe('RoomService', () => {
       persona_version_id: version.id,
       prompt_snapshot_id: first.snapshot.id,
       history_message_ids: [last.id],
-      prompt_format: 'v4',
+      prompt_format: 'v5',
       provider: 'fake-model',
       model: 'resolved-model',
       options: { model: 'requested-model', temperature: 0.5, maxTokens: 300 },

@@ -3,11 +3,12 @@ import { formatKnowledgeItem, isKnowledgeVisible } from '../knowledge/filter.js'
 import type { PersonaProfile } from '../persona/types.js';
 import type { KnowledgeItem, Message, MessageId } from '../store/types.js';
 import { bigramJaccard, cosineSimilarity, isUsableVector } from './similarity.js';
+import { calendarDayMs, seoulCalendarDay } from './summarize.js';
 import { compareTimestamps } from './timestamp.js';
 import type { Memory } from './types.js';
 
 const queryMessages = 3;
-const minRelevance = 0.1;
+export const minMemoryRelevance = { cosine: 0.5, bigram: 0.1 };
 const hourMs = 60 * 60 * 1000;
 
 export type MemoryCandidate =
@@ -83,12 +84,36 @@ export function hasMemoryEmbedding(
   );
 }
 
+function nearestDate(month: number, day: number, reference: Date): number {
+  const year = reference.getUTCFullYear();
+  const yearRange = month === 2 && day === 29 ? 4 : 1;
+  let nearest = NaN;
+  let distance = Infinity;
+  for (let candidateYear = year - yearRange; candidateYear <= year + yearRange; candidateYear++) {
+    const candidate = new Date(Date.UTC(candidateYear, month - 1, day));
+    if (candidate.getUTCMonth() + 1 !== month || candidate.getUTCDate() !== day) continue;
+    const difference = Math.abs(candidate.getTime() - reference.getTime());
+    if (difference < distance) {
+      nearest = candidate.getTime();
+      distance = difference;
+    }
+  }
+  return nearest;
+}
+
+const relativeDates = ['그제', '어제', '오늘', '내일', '모레'];
+
 export function formatMemoryLine(memory: MemoryCandidate, now: Date): string {
-  const days = Math.floor(
-    Math.max(0, now.getTime() - Date.parse(memory.created_at)) / (24 * hourMs),
-  );
+  const today = seoulCalendarDay(now).getTime();
+  const created = seoulCalendarDay(new Date(memory.created_at));
+  const days = Math.max(0, (today - created.getTime()) / calendarDayMs);
   const age = days === 0 ? '오늘' : days === 1 ? '어제' : days > 30 ? '오래전' : `${days}일 전`;
-  return `- ${age} ${memory.content}`;
+  const content = memory.content.replace(/(?<!\d)(\d{1,2})월 (\d{1,2})일/g, (date, month, day) => {
+    const offset = (nearestDate(Number(month), Number(day), created) - today) / calendarDayMs;
+    const relative = relativeDates[offset + 2];
+    return relative ? `${date}(${relative})` : date;
+  });
+  return `- (${age} 일) ${content}`;
 }
 
 export function compareMemoryAge(a: MemoryCandidate, b: MemoryCandidate): number {
@@ -103,30 +128,43 @@ export function scoreMemories(input: {
   people: ReadonlySet<string>;
   now: Date;
   halfLifeHours: number;
-}): { candidate: MemoryCandidate; relevance: number; score: number }[] {
+}): {
+  candidate: MemoryCandidate;
+  relevance: number;
+  method: 'cosine' | 'bigram';
+  score: number;
+}[] {
   const { candidates, query, queryVector, embeddingModel, people, now, halfLifeHours } = input;
-  const related = candidates.map((candidate) => ({
-    candidate,
-    relevance:
+  const related = candidates.map((candidate) => {
+    if (
       isUsableVector(queryVector) &&
       hasMemoryEmbedding(candidate, embeddingModel) &&
       queryVector.length === candidate.embedding.length
-        ? cosineSimilarity(queryVector, candidate.embedding)
-        : bigramJaccard(query, candidate.content),
-  }));
+    ) {
+      return {
+        candidate,
+        relevance: cosineSimilarity(queryVector, candidate.embedding),
+        method: 'cosine' as const,
+      };
+    }
+    return {
+      candidate,
+      relevance: bigramJaccard(query, candidate.content),
+      method: 'bigram' as const,
+    };
+  });
   let min = Infinity;
   let max = -Infinity;
   for (const { relevance } of related) {
     min = Math.min(min, relevance);
     max = Math.max(max, relevance);
   }
-  return related.map(({ candidate, relevance }) => {
+  return related.map(({ candidate, relevance, method }) => {
     const normalized = max > min ? (relevance - min) / (max - min) : 0;
     const elapsedHours = Math.max(0, now.getTime() - Date.parse(candidate.created_at)) / hourMs;
     const recency = 0.5 ** (elapsedHours / halfLifeHours);
-    const importance = (candidate.importance - 1) / 4;
     const bonus = candidate.about.some((id) => people.has(id)) ? 0.3 : 0;
-    return { candidate, relevance, score: normalized + 0.5 * recency + 0.5 * importance + bonus };
+    return { candidate, relevance, method, score: normalized + 0.5 * recency + bonus };
   });
 }
 
@@ -135,7 +173,7 @@ export function selectMemories(
   limits: Pick<MemoryConfig, 'charBudget' | 'maxItems'>,
 ): MemoryCandidate[] {
   const ranked = scoreMemories(input)
-    .filter(({ relevance }) => relevance >= minRelevance)
+    .filter(({ relevance, method }) => relevance >= minMemoryRelevance[method])
     .sort(
       (a, b) =>
         b.score - a.score ||

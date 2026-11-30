@@ -18,7 +18,7 @@ const profile = {
   background: '산에서 자랐다',
 };
 const summary: ChatResponse = {
-  content: '5 | 지도 선생, 손님 | 손님에게 지도를 주겠다고 약속했다.',
+  content: '지도 선생, 손님 | 해진은 내일 손님에게 지도를 주겠다고 약속했다.',
   model: 'summary-chat',
   options: { model: 'summary-chat' },
   finishReason: 'stop',
@@ -62,26 +62,56 @@ describe('기억 요약', () => {
     expect(
       parseSummary(
         [
-          '6 | 해진 | 범위 밖',
-          '- 5 | 지도 선생, 손님, 해진, 모르는 사람 | 약속했다.',
-          '* 2 | | 소식을 들었다.',
+          '구분 기호 없는 줄',
+          '- 1. 지도 선생, 손님, 해진, 모르는 사람 | 약속했다.',
+          '* 2) 3 | | 소식을 들었다.',
           '3 | 손님 | 최대 줄 수 초과',
         ].join('\r\n'),
         participants,
         2,
+        new Date('2026-11-30T12:00:00Z'),
       ),
     ).toEqual({
       items: [
-        { importance: 5, about: ['hejin', '손님'], content: '약속했다.' },
-        { importance: 2, about: [], content: '소식을 들었다.' },
+        { about: ['hejin', '손님'], content: '약속했다.' },
+        { about: [], content: '소식을 들었다.' },
       ],
       malformed: false,
     });
-    expect(parseSummary('  없음\n', participants, 5)).toEqual({ items: [], malformed: false });
-    expect(parseSummary('4 | 손님 |   \n7 | 손님 | 오류', participants, 5)).toEqual({
+    expect(parseSummary('4 | 손님 | 오류', participants, 5, new Date('2026-11-30'))).toEqual({
+      items: [{ about: ['손님'], content: '오류' }],
+      malformed: false,
+    });
+    expect(parseSummary('구분 | 손님 | 내용', participants, 5, new Date('2026-11-30'))).toEqual({
+      items: [{ about: ['손님'], content: '내용' }],
+      malformed: false,
+    });
+    expect(parseSummary('손님 |    \n잘못된 줄', participants, 5, new Date('2026-11-30'))).toEqual({
       items: [],
       malformed: true,
     });
+  });
+
+  it.each(['  없음\n', ' 없음. ', '. 없음... ', '요약 결과\n없음.\n', '- 없음.'])(
+    '없음 응답을 인정한다 (%j)',
+    (raw) => {
+      expect(parseSummary(raw, [], 5, new Date('2026-11-30'))).toEqual({
+        items: [],
+        malformed: false,
+      });
+    },
+  );
+
+  it('서울의 마지막 발화 날짜로 상대 날짜를 보정한다', () => {
+    const raw =
+      '| 그저께, 그제, 어제, 오늘, 내일, 모레, 글피. 내일은, 오늘의, 모레까지 바꾸고 오늘날과 다음 주, 내일모레는 그대로.';
+    const { items } = parseSummary(raw, [], 5, new Date('2026-12-30T15:00:00Z'));
+    expect(items[0]?.content).toBe(
+      '12월 29일, 12월 29일, 12월 30일, 12월 31일, 1월 1일, 1월 2일, 1월 3일. 1월 1일은, 12월 31일의, 1월 2일까지 바꾸고 오늘날과 다음 주, 내일모레는 그대로.',
+    );
+    expect(parseSummary('| 내일', [], 5, new Date('2026-11-30T14:59:59Z')).items[0]?.content).toBe(
+      '12월 1일',
+    );
   });
 
   it('참여한 발화 12개마다 설정과 상황을 요약하고 인물별 진행을 기록한다', async () => {
@@ -99,12 +129,18 @@ describe('기억 요약', () => {
     expect(chat).toHaveBeenCalledTimes(2);
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ model: 'requested-model', temperature: 0.2 });
     const prompt = chat.mock.calls[0]?.[0].messages.map(({ content }) => content).join('\n');
-    expect(prompt).toContain('[해진] 지도 제작자 / 성격: 조용하다\n[상황] 등대 아래\n[대화]');
+    expect(prompt).toContain(
+      '[해진] 지도 제작자 / 성격: 조용하다\n[상황] 등대 아래\n[대화 날짜] 11월 30일 (월)\n[대화]',
+    );
     expect(prompt).toContain('손님: 지도 약속');
-    expect(prompt).toContain('최대 5줄');
+    expect(prompt).toContain('꼭 기억할 일만, 보통 0~3줄');
+    expect(prompt).toContain('관련 인물 | 내용');
+    expect(prompt).toContain('[예시 출력]\n없음');
+    expect(prompt).not.toMatch(/최대|중요도/);
     expect(prompt).not.toContain('참여하기 전에 한 말');
     expect(chat.mock.calls[1]?.[0].messages[0]?.content).toContain('"모라"의 기억');
     expect(embed).toHaveBeenCalledTimes(2);
+    expect(embed).toHaveBeenCalledWith(['해진은 12월 1일 손님에게 지도를 주겠다고 약속했다.']);
     expect(await store.listMemories(personaId)).toMatchObject([
       {
         kind: 'episode',
@@ -112,7 +148,9 @@ describe('기억 요약', () => {
         last_message_id: last?.id,
         embedding: [1, 0],
         embedding_model: 'bge-m3',
-        prompt_format: 'm1',
+        content: '해진은 12월 1일 손님에게 지도를 주겠다고 약속했다.',
+        importance: 3,
+        prompt_format: 'm2',
         model: 'summary-chat',
       },
     ]);
@@ -207,7 +245,7 @@ describe('기억 요약', () => {
   it('임베딩 저장과 검색이 실패해도 진행하고 bigram으로 회상한다', async () => {
     const { store, room, personaId, join, add, chat, embed, service, now } = await setup();
     await join();
-    chat.mockResolvedValue({ ...summary, content: '4 | 손님 | 지도 약속\n3 | | 등대 방문' });
+    chat.mockResolvedValue({ ...summary, content: '손님 | 지도 약속\n| 등대 방문' });
     embed.mockRejectedValueOnce(new Error('임베딩 저장 요청 실패'));
     await add(12);
     await service.afterTurn(room.id);
