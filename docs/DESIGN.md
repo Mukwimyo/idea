@@ -59,6 +59,151 @@
 - 단일 패키지로 시작한다. 관리자 GUI(D-008)를 만들 때 workspace로 나눌지 정한다
 - LLM 접속 설정은 `.env`(`LLM_BASE_URL`, `LLM_API_KEY`)에 둔다. 모델 이름은 D-002 비교 후 설정 파일에 고정한다
 
+### D-012 LLM 호출 계층 (`LLMProvider`) — 확정 (2026-11-30, 사용자가 설계를 Claude에 맡김)
+
+D-001의 공통 인터페이스를 구체화한다. 구분: **신규** (`src/`에 LLM 관련 코드 없음).
+
+#### 범위
+
+- 포함: 인터페이스, OpenAI 호환 API 구현 1개, 설정 읽기, 오류 타입, 단위 테스트
+- 제외(나중에 별도 ID로): 스트리밍, 자동 재시도, 대화방→메시지 변환(D-009), 로그 저장(D-010), 프롬프트 조립
+
+#### 결정
+
+1. **구현은 하나: `OpenAICompatibleProvider`**. Ollama 전용 API(`/api/chat`) 대신 OpenAI 호환 엔드포인트(`{baseUrl}/chat/completions`)를 쓴다. 같은 코드로 Ollama와 클라우드를 모두 호출한다(D-001). SDK 없이 Node 내장 `fetch`로 호출하고, 런타임 의존성을 추가하지 않는다
+2. **스트리밍 안 함**. 1단계는 시뮬레이션 안에서 완성된 발화를 주고받고, 채팅앱 연동(D-003)도 완성된 메시지를 쓰는 방식이라 필요가 없다. 필요해지면 `chatStream()`을 추가한다
+3. **메시지는 `role` + `content`만**. 다자 대화에서 화자 구분은 호출하는 쪽(D-009)이 `content`에 이름을 넣는 방식으로 처리한다. OpenAI의 `name` 필드는 Ollama 등에서 무시될 수 있어 쓰지 않는다
+4. **평가 로그(D-010)를 위해 실제 사용한 값을 돌려준다**. 응답에 서버가 보고한 모델 이름, 실제 적용한 생성 옵션, 소요 시간, 토큰 수(있으면)를 담는다. 보낸 메시지는 호출하는 쪽이 이미 갖고 있으므로 다시 담지 않는다
+5. **재시도는 호출하는 쪽이 정한다**. 오류에 `retryable` 표시만 한다
+6. **설정은 환경 변수 객체를 받아 읽는다**. `.env` 파일 읽기는 진입점에서만 한다(아래 "설정"). 설정 모듈은 순수 함수라 테스트하기 쉽다
+
+#### 파일
+
+| 파일 | 내용 |
+|---|---|
+| `src/llm/types.ts` | 타입 정의 |
+| `src/llm/errors.ts` | `LLMError` |
+| `src/llm/config.ts` | `loadLLMConfig()` |
+| `src/llm/openai-compatible.ts` | `OpenAICompatibleProvider` |
+| `src/llm/index.ts` | 위 항목을 다시 내보내기 |
+| `src/llm/*.test.ts` | 단위 테스트 (대상 파일 옆) |
+
+#### 타입
+
+```ts
+export type ChatRole = 'system' | 'user' | 'assistant';
+
+export interface ChatMessage {
+  role: ChatRole;
+  content: string;
+}
+
+export interface ChatOptions {
+  temperature?: number;
+  maxTokens?: number; // 요청 본문에는 max_tokens로 보낸다
+  stop?: string[];
+}
+
+export interface ChatRequest extends ChatOptions {
+  messages: ChatMessage[]; // 비어 있으면 호출 전에 LLMError('invalid_request')
+  model?: string; // 없으면 설정의 기본 모델 (D-002 모델 비교 때 덮어쓴다)
+  timeoutMs?: number; // 없으면 설정값
+  signal?: AbortSignal; // 호출하는 쪽의 취소
+}
+
+export type FinishReason = 'stop' | 'length' | 'other';
+
+export interface ChatResponse {
+  content: string;
+  model: string; // 응답의 model. 응답에 없으면 요청한 모델
+  finishReason: FinishReason; // 'stop' | 'length' 외 값이나 누락은 'other'
+  options: ChatOptions & { model: string }; // 실제로 보낸 값 (D-010 로그용)
+  usage?: { promptTokens: number; completionTokens: number };
+  latencyMs: number;
+}
+
+export interface LLMProvider {
+  readonly name: string; // 로그용 식별자. 예: 'openai-compatible'
+  chat(request: ChatRequest): Promise<ChatResponse>;
+  listModels(): Promise<string[]>; // GET {baseUrl}/models. 접속 확인(D-003 오프라인 판단)과 D-002 비교에 쓴다
+}
+```
+
+- `exactOptionalPropertyTypes`가 켜져 있으므로, 값이 없는 옵션은 요청 본문·`options`에 키 자체를 넣지 않는다
+
+#### 오류
+
+```ts
+export type LLMErrorKind =
+  | 'invalid_request' // 호출 전 검증 실패 (빈 messages 등)
+  | 'network' // fetch 자체 실패 (서버 꺼짐, DNS 등)
+  | 'timeout' // timeoutMs 초과
+  | 'aborted' // 호출하는 쪽 signal로 취소
+  | 'http' // 2xx가 아닌 응답
+  | 'invalid_response'; // JSON 아님, choices 없음, content가 문자열 아님
+
+export class LLMError extends Error {
+  readonly kind: LLMErrorKind;
+  readonly status?: number; // kind가 'http'일 때
+  readonly retryable: boolean;
+  // cause는 Error 표준 옵션으로 원래 오류를 담는다
+}
+```
+
+- `retryable`: `network`, `timeout`, `http`의 408·429·5xx는 `true`. 나머지는 `false`
+- `http` 오류 메시지에 응답 본문 앞부분(최대 500자)을 넣는다. 요청 헤더(API 키)는 메시지·`cause`에 넣지 않는다
+- 타임아웃과 외부 취소는 `AbortSignal.timeout()`과 `AbortSignal.any()`로 합치고, 어느 쪽 때문에 멈췄는지 구분해 `timeout`/`aborted`로 나눈다
+
+#### 설정
+
+```ts
+export interface LLMConfig {
+  baseUrl: string; // 끝의 '/'는 제거해서 저장
+  apiKey?: string; // 빈 문자열이면 없음으로 본다
+  model: string;
+  timeoutMs: number;
+}
+
+export function loadLLMConfig(env?: Record<string, string | undefined>): LLMConfig; // 기본값 process.env
+```
+
+| 환경 변수 | 기본값 | 검증 |
+|---|---|---|
+| `LLM_BASE_URL` | `http://localhost:11434/v1` | `new URL()`로 파싱 가능, http/https |
+| `LLM_API_KEY` | 없음 | — |
+| `LLM_MODEL` | 없음 (**필수**) | 비어 있지 않은 문자열 |
+| `LLM_TIMEOUT_MS` | `120000` | 양의 정수 |
+
+- 검증 실패는 `LLM_` 변수 이름이 들어간 한국어 메시지의 `Error`를 던진다 (`LLMError` 아님, 시작 시 설정 오류이므로)
+- 타임아웃 기본값이 긴 이유: Ollama는 첫 호출 때 모델을 VRAM에 올리느라 수십 초 걸릴 수 있다
+- 모델 기본값은 두지 않는다. D-002 비교 전이라 정해진 모델이 없고, 잘못된 모델로 조용히 돌아가는 것보다 시작 시 알리는 편이 낫다
+- `.env.example`에 `LLM_MODEL=`과 `LLM_TIMEOUT_MS=120000`을 설명 주석과 함께 추가한다
+- `.env` 읽기: 진입점에서 Node 내장 `process.loadEnvFile()`을 쓴다(파일이 없으면 넘어간다). 이번 범위에서는 진입점(`src/index.ts`)을 바꾸지 않고, 진입점에서 LLM을 처음 쓰는 작업(D-004 1단계)에서 넣는다
+
+#### 구현 세부
+
+- 생성자: `new OpenAICompatibleProvider(config: LLMConfig, deps?: { fetch?: typeof fetch; now?: () => number })`. 테스트에서 `fetch`와 시계를 바꿔 넣는다
+- 헤더: `Content-Type: application/json`. `apiKey`가 있을 때만 `Authorization: Bearer <apiKey>`
+- 요청 본문: `{ model, messages, stream: false, temperature?, max_tokens?, stop? }`
+- 응답 해석: `choices[0].message.content`, `choices[0].finish_reason`, `model`, `usage.prompt_tokens`/`usage.completion_tokens`(둘 다 숫자일 때만 `usage`를 채운다)
+- `listModels()`: 응답 `data[].id`를 배열로 돌려준다. 오류 처리는 `chat()`과 같다 (`timeoutMs`는 설정값)
+
+#### 테스트 (실제 Ollama 없이)
+
+`fetch`를 가짜로 바꿔 넣어 다음을 확인한다.
+
+- 설정: 기본값, `LLM_MODEL` 누락·잘못된 URL·잘못된 타임아웃 오류, 끝 `/` 제거, 빈 API 키
+- 요청: URL, 본문(옵션 없을 때 키 없음 포함), `Authorization` 헤더 유무, `request.model` 덮어쓰기
+- 응답: 정상 해석, `finishReason` 매핑, `usage` 유무, 응답에 `model`이 없을 때 요청 모델 사용
+- 오류: 빈 messages, 네트워크 실패, HTTP 400(`retryable` false)·429·500(true), JSON 아님, choices 비어 있음, 타임아웃, 외부 취소
+- `listModels()` 정상·오류
+
+실제 서버 확인용 통합 테스트는 선택이다. 넣는다면 `test/llm.integration.test.ts`에 두고, `LLM_INTEGRATION=1`일 때만 실행한다(기본 `npm test`에서는 건너뜀).
+
+#### 알려진 제약
+
+- Ollama의 OpenAI 호환 엔드포인트는 요청마다 컨텍스트 길이(`num_ctx`)를 지정할 수 없다. 긴 프롬프트가 잘릴 수 있으므로 D-002 모델 비교 때 Ollama 서버 설정(`OLLAMA_CONTEXT_LENGTH`) 또는 Modelfile로 정한다
+
 ## 요구사항 (2026-11-30 사용자 정리)
 
 사용자가 직접 정리한 요구사항이다.
