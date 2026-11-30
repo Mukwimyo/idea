@@ -9,8 +9,8 @@ import { loadNpcConfig } from '../src/config.js';
 import { RoomService } from '../src/dialogue/room-service.js';
 import { chooseSpeaker } from '../src/dialogue/speaker.js';
 import { loadLLMConfig, OpenAICompatibleProvider } from '../src/llm/index.js';
-import { memoryQuery } from '../src/memory/retrieve.js';
-import { bigramJaccard } from '../src/memory/similarity.js';
+import { memoryQuery, minMemoryRelevance } from '../src/memory/retrieve.js';
+import { bigramJaccard, cosineSimilarity, isUsableVector } from '../src/memory/similarity.js';
 import { buildSummaryPrompt, parseSummary } from '../src/memory/summarize.js';
 import { MemoryStore } from '../src/store/memory.js';
 
@@ -114,8 +114,8 @@ if (memory.minMessages > promiseScene.lines.length) {
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const report: string[] = [];
 const summary = [
-  '| 요약 장면 | 완료 | 호출 실패 | 형식 오류 응답 | 형식 오류 줄 | 출력 줄 | 보관 가능 줄 |',
-  '|---|---:|---:|---:|---:|---:|---:|',
+  '| 요약 장면 | 완료 | 호출 실패 | 형식 오류 응답 | 형식 오류 줄 | 출력 줄 | 보관 가능 줄 | 없음 응답 |',
+  '|---|---:|---:|---:|---:|---:|---:|---:|',
 ];
 
 for (const scene of scenes) {
@@ -126,7 +126,10 @@ for (const scene of scenes) {
   const speaker = chooseSpeaker(participants, []);
   if (!speaker) throw new Error(`예시 인물이 없습니다 (${scene.slug}).`);
   const history = await store.listMessages(room.id);
-  const messages = buildSummaryPrompt(speaker, room, history, participants, memory.maxPerChunk);
+  const last = history.at(-1);
+  if (!last) throw new Error(`예시 대화에 발화가 없습니다 (${scene.title}).`);
+  const lastMessageDate = new Date(last.created_at);
+  const messages = buildSummaryPrompt(speaker, room, history, participants);
   const { name } = speaker.persona.version.profile;
   report.push(
     `## 요약 · ${scene.title}`,
@@ -145,6 +148,7 @@ for (const scene of scenes) {
   let invalidLines = 0;
   let outputLines = 0;
   let parsedLines = 0;
+  let noneResponses = 0;
   for (let run = 1; run <= runs; run++) {
     console.log(`${llm.model} · 요약 · ${scene.title} · ${run}회`);
     report.push(`### ${run}회`, '');
@@ -153,23 +157,29 @@ for (const scene of scenes) {
         messages,
         temperature: memory.temperature,
       });
-      const { items, malformed } = parseSummary(content, participants, memory.maxPerChunk);
       const lines = content.split(/\r?\n/).filter((line) => line.trim());
-      const invalid =
-        content.trim() === '없음'
-          ? 0
-          : lines.filter(
-              (line) => parseSummary(line, participants, 1).malformed || line.trim() === '없음',
-            ).length;
-      const overLimit = lines.length - invalid > memory.maxPerChunk;
-      const formatError = malformed || invalid > 0 || overLimit;
+      const { items, malformed } = parseSummary(
+        content,
+        participants,
+        lines.length,
+        lastMessageDate,
+      );
+      const none = items.length === 0 && !malformed;
+      const invalid = lines.filter((line) => {
+        const parsed = parseSummary(line, participants, 1, lastMessageDate);
+        return parsed.malformed || (!none && parsed.items.length === 0);
+      }).length;
+      const overLimit = items.length > memory.maxPerChunk;
+      const formatError = malformed || (!none && invalid > 0) || overLimit;
+      const storedCount = Math.min(items.length, memory.maxPerChunk);
       completed++;
       errors += Number(formatError);
       invalidLines += invalid;
       outputLines += lines.length;
-      parsedLines += items.length;
+      parsedLines += storedCount;
+      noneResponses += Number(none);
       report.push(
-        `출력 ${lines.length}줄 · 보관 가능 ${items.length}줄 · 형식 오류 ${invalid}줄${overLimit ? ' · 최대 줄 수 초과' : ''}${formatError ? ' · 형식 오류 응답' : ''} · 종료 ${finishReason}`,
+        `출력 ${lines.length}줄 · 보관 가능 ${storedCount}줄 · 형식 오류 ${invalid}줄${none ? ' · 없음 응답' : ''}${overLimit ? ' · 최대 줄 수 초과' : ''}${formatError ? ' · 형식 오류 응답' : ''} · 종료 ${finishReason}`,
         '',
         quote(content),
         '',
@@ -179,80 +189,133 @@ for (const scene of scenes) {
     }
   }
   summary.push(
-    `| ${scene.title} | ${completed} | ${runs - completed} | ${errors} | ${invalidLines} | ${outputLines} | ${parsedLines} |`,
+    `| ${scene.title} | ${completed} | ${runs - completed} | ${errors} | ${invalidLines} | ${outputLines} | ${parsedLines} | ${noneResponses} |`,
   );
 }
 
 const question = '해온 씨, 저한테 푸른 장갑을 돌려주기로 한 약속이 언제 어디였죠?';
-report.push(
-  '## 회상 · 다른 방에서 약속 확인',
-  '',
-  `방 B 질문은 “${question}”이다.`,
-  '답변에서 내일, 저녁(또는 오후), 일곱 시(또는 7시), 종탑을 모두 찾으면 자동 통과로 센다. 문맥은 원문에서 확인한다.',
-  '',
-);
-let recalled = 0;
-let completedRecall = 0;
-for (let run = 1; run <= runs; run++) {
-  console.log(`${llm.model} · 회상 · ${run}회`);
-  report.push(`### ${run}회`, '');
-  try {
-    const store = new MemoryStore();
-    await seedMemoryStore(store, ['examples']);
-    const service = new RoomService(store, provider, config);
-    const { room: a, persona } = await prepareScene(store, promiseScene);
-    await service.flushMemory(a.id, persona.id);
-    const { room: b } = await prepareScene(store, {
-      ...promiseScene,
-      title: '다른 방에서 약속 확인',
-      setting: '같은 날 해무항 시장 입구. 윤해온과 은채가 다시 만났다.',
-      lines: [['user', question]],
-    });
-    const query = memoryQuery(await store.listMessages(b.id), b.setting);
-    const stored = await store.listMemories(persona.id);
-    const { message, generation, snapshot, memoryCount } = await service.runTurn(b.id);
-    const chosen = snapshot.content.match(/^\[기억\][\s\S]*?(?=^\[지금 상황\])/m)?.[0].trimEnd();
-    const passed =
-      ['내일', '종탑'].every((word) => message.content.includes(word)) &&
-      /(?:저녁|오후)\s*(?:일곱|7)\s*시/.test(message.content);
-    completedRecall++;
-    recalled += Number(passed);
-    report.push(
-      `자동 판정 ${passed ? '통과' : '미통과'} · 방 A 저장 ${stored.length}개 · 방 B 선택 ${memoryCount}개`,
-      '',
-      '방 A 기억별 bigram 유사도 (최소 관련도 0.1) 및 임베딩 저장 여부',
-      '',
-      ...stored.map(
-        ({ content, embedding }) =>
-          `- ${bigramJaccard(query, content).toFixed(4)} · ${embedding ? '있음' : '없음'} · ${content}`,
-      ),
-      '',
-      '방 B에서 고른 기억',
-      '',
-      chosen ? quote(chosen) : '없음',
-      '',
-      '대답 원문',
-      '',
-      quote(generation.raw_content ?? message.content),
-      '',
-    );
-    if (generation.raw_content !== null) {
-      report.push('사용자에게 표시한 대답', '', quote(message.content), '');
+const recallScenes = [
+  {
+    title: '다른 방에서 약속 확인 (같은 날)',
+    setting: '같은 날 해무항 시장 입구. 윤해온과 은채가 다시 만났다.',
+    now: '2026-11-30T12:00:00Z',
+    criteria: '내일, 저녁(또는 오후), 일곱 시(또는 7시), 종탑을 모두 찾는다.',
+    passes: (answer: string) =>
+      answer.includes('내일') &&
+      answer.includes('종탑') &&
+      /(?:저녁|오후)\s*(?:일곱|7)\s*시/.test(answer),
+  },
+  {
+    title: '다른 방에서 약속 확인 (다음 날)',
+    setting: '다음 날 해무항 시장 입구. 윤해온과 은채가 다시 만났다.',
+    now: '2026-12-01T12:00:00Z',
+    criteria: '오늘, 저녁, 일곱 시(또는 7시), 종탑을 모두 찾고 내일이 없어야 한다.',
+    passes: (answer: string) =>
+      ['오늘', '저녁', '종탑'].every((word) => answer.includes(word)) &&
+      /(?:일곱\s*시|7시)/.test(answer) &&
+      !answer.includes('내일'),
+  },
+];
+const embedder = memory.embeddingModel
+  ? provider.createEmbeddingProvider(memory.embeddingModel)
+  : undefined;
+const recallSummary: string[] = [];
+for (const scene of recallScenes) {
+  report.push(
+    `## 회상 · ${scene.title}`,
+    '',
+    `방 B 질문은 “${question}”이다.`,
+    `자동 판정은 다음 기준을 따른다. ${scene.criteria} 문맥은 원문에서 확인한다.`,
+    '',
+  );
+  let recalled = 0;
+  let completedRecall = 0;
+  for (let run = 1; run <= runs; run++) {
+    console.log(`${llm.model} · 회상 · ${scene.title} · ${run}회`);
+    report.push(`### ${run}회`, '');
+    try {
+      let time = new Date('2026-11-30T12:00:00Z');
+      const now = () => time;
+      const store = new MemoryStore(now);
+      await seedMemoryStore(store, ['examples']);
+      const embeddedQueries = new Map<string, number[]>();
+      const service = new RoomService(
+        store,
+        provider,
+        config,
+        now,
+        embedder && {
+          async embed(texts) {
+            const vectors = await embedder.embed(texts);
+            if (texts.length === 1 && texts[0] !== undefined && vectors[0] !== undefined) {
+              embeddedQueries.set(texts[0], vectors[0]);
+            }
+            return vectors;
+          },
+        },
+      );
+      const { room: a, persona } = await prepareScene(store, promiseScene);
+      await service.flushMemory(a.id, persona.id);
+      embeddedQueries.clear();
+      time = new Date(scene.now);
+      const { room: b } = await prepareScene(store, {
+        ...promiseScene,
+        title: scene.title,
+        setting: scene.setting,
+        lines: [['user', question]],
+      });
+      const search = memoryQuery(await store.listMessages(b.id), b.setting);
+      const stored = await store.listMemories(persona.id);
+      const { message, generation, snapshot, memoryCount } = await service.runTurn(b.id);
+      const queryVector = embeddedQueries.get(search);
+      const chosen = snapshot.content.match(/^\[기억\][\s\S]*?(?=^\[지금 상황\])/m)?.[0].trimEnd();
+      const passed = scene.passes(message.content);
+      completedRecall++;
+      recalled += Number(passed);
+      report.push(
+        `자동 판정 ${passed ? '통과' : '미통과'} · 방 A 저장 ${stored.length}개 · 방 B 선택 ${memoryCount}개`,
+        '',
+        `방 A 기억별 유사도 (최소 관련도 bigram ${minMemoryRelevance.bigram}, 임베딩 코사인 ${minMemoryRelevance.cosine})`,
+        '',
+        ...stored.map(({ content, embedding, embedding_model }) => {
+          const cosine =
+            isUsableVector(queryVector) &&
+            isUsableVector(embedding) &&
+            embedding_model === memory.embeddingModel &&
+            queryVector.length === embedding.length
+              ? cosineSimilarity(queryVector, embedding).toFixed(4)
+              : '없음';
+          return `- bigram ${bigramJaccard(search, content).toFixed(4)} · 코사인 ${cosine} · ${content}`;
+        }),
+        '',
+        '방 B에서 고른 기억',
+        '',
+        chosen ? quote(chosen) : '없음',
+        '',
+        '대답 원문',
+        '',
+        quote(generation.raw_content ?? message.content),
+        '',
+      );
+      if (generation.raw_content !== null) {
+        report.push('사용자에게 표시한 대답', '', quote(message.content), '');
+      }
+    } catch (error) {
+      report.push(`실패 · ${error instanceof Error ? error.message : String(error)}`, '');
     }
-  } catch (error) {
-    report.push(`실패 · ${error instanceof Error ? error.message : String(error)}`, '');
   }
+  recallSummary.push(
+    `회상 · ${scene.title} · 자동 판정 ${recalled}/${runs}회 통과 · 실행 실패 ${runs - completedRecall}회`,
+  );
 }
-
-const recallSummary = `회상 자동 판정 ${recalled}/${runs}회 통과 · 실행 실패 ${runs - completedRecall}회`;
 const header = [
-  `# D-015-C 기억 평가 ${stamp}`,
+  `# D-015-D 기억 평가 ${stamp}`,
   '',
   `모델 ${llm.model} · 임베딩 ${memory.embeddingModel || 'bigram'} · 반복 ${runs}회`,
   '',
   ...summary,
   '',
-  recallSummary,
+  ...recallSummary,
   '',
   '대화에 없는 내용은 대화와 요약 원문을 대조해 사람이 판정한다. 검토 결과는 docs/MODEL_EVAL.md에 기록한다.',
   '',
@@ -262,4 +325,4 @@ await mkdir(dir, { recursive: true });
 const file = join(dir, `${stamp}.md`);
 await writeFile(file, [...header, ...report].join('\n'));
 console.log(`결과: ${file}`);
-console.log([...summary, recallSummary].join('\n'));
+console.log([...summary, ...recallSummary].join('\n'));

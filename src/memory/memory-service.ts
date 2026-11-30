@@ -183,15 +183,21 @@ export class MemoryService {
       const response = await this.provider.chat({
         ...options,
         temperature,
-        messages: buildSummaryPrompt(speaker, room, chunk, participants, maxPerChunk),
+        messages: buildSummaryPrompt(speaker, room, chunk, participants),
       });
-      const { items, malformed } = parseSummary(response.content, participants, maxPerChunk);
+      const { items, malformed } = parseSummary(
+        response.content,
+        participants,
+        maxPerChunk,
+        new Date(last.created_at),
+      );
       if (malformed) console.warn('기억 요약 형식 오류:', response.content);
       const vectors = await this.embed(items.map(({ content }) => content));
       const memories = items.map((item, index): NewMemory => {
         const vector = vectors[index];
         return {
           ...item,
+          importance: 3,
           kind: 'episode',
           first_message_id: first.id,
           last_message_id: last.id,

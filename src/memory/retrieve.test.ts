@@ -90,7 +90,7 @@ describe('기억 검색', () => {
     });
   });
 
-  it('코사인 정규화, 반감기, 중요도, 동석 보너스를 합산한다', () => {
+  it('정규화 관련도, 반감기, 동석 보너스를 합산하고 기존 중요도는 무시한다', () => {
     const candidates: MemoryCandidate[] = [
       {
         ...memory,
@@ -111,8 +111,35 @@ describe('기억 검색', () => {
     ];
     const scores = scoreMemories({ ...search, candidates, queryVector: [1, 0] });
     expect(scores.map(({ relevance }) => relevance)).toEqual([1, 0]);
-    expect(scores[0]?.score).toBeCloseTo(2.05);
+    expect(scores[0]?.score).toBeCloseTo(1.55);
     expect(scores[1]?.score).toBeCloseTo(0.5);
+    expect(
+      scoreMemories({
+        ...search,
+        candidates: candidates.map((candidate) => ({ ...candidate, importance: 3 })),
+        queryVector: [1, 0],
+      }).map(({ score }) => score),
+    ).toEqual(scores.map(({ score }) => score));
+  });
+
+  it('코사인은 0.5, bigram은 0.1 이상인 후보만 선택한다', () => {
+    const candidates = [
+      { ...memory, id: 'cosine-at', embedding: [1, 1, 1, 1], embedding_model: 'bge-m3' },
+      {
+        ...memory,
+        id: 'cosine-below',
+        content: 'abcdefghijk',
+        embedding: [1, 2, 0, 0],
+        embedding_model: 'bge-m3',
+      },
+      { ...memory, id: 'bigram-at', content: 'ab' },
+      { ...memory, id: 'bigram-below', content: 'abz' },
+    ];
+    const selected = selectMemories(
+      { ...search, candidates, query: 'abcdefghijk', queryVector: [1, 0, 0, 0] },
+      { charBudget: 1000, maxItems: 10 },
+    );
+    expect(selected.map(({ id }) => id)).toEqual(['cosine-at', 'bigram-at']);
   });
 
   it('원래 관련도와 글자·항목 한도를 적용하고 동점은 최신순·ID순으로 고른다', () => {
@@ -143,9 +170,9 @@ describe('기억 검색', () => {
       selectMemories(input, { charBudget: exact * 2 + 1, maxItems: 1 }).map(({ id }) => id),
     ).toEqual(['a']);
     expect(selectMemories(input, { charBudget: 1000, maxItems: 10 }).map(({ id }) => id)).toEqual([
-      'long',
       'a',
       'b',
+      'long',
       'z',
       '0',
     ]);

@@ -87,6 +87,7 @@ describe('기억 관리 CLI', () => {
     expect(console.log).toHaveBeenNthCalledWith(2, expect.stringContaining('id-1'));
     await runMemory(['list', persona.slug, '--all'], () => store, true);
     expect(console.log).toHaveBeenNthCalledWith(3, expect.stringMatching(/id-3.*보관됨/));
+    expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('중요도'));
   });
 
   it('forget은 본문을 수정하지 않고 보관 API를 호출한다', async () => {

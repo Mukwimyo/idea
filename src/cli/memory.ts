@@ -23,7 +23,7 @@ export function showMemories(memories: readonly Memory[]): void {
   if (!memories.length) console.log('저장된 기억이 없습니다.');
   for (const memory of memories) {
     console.log(
-      `${memory.id} · ${memory.created_at} · 중요도 ${memory.importance}${memory.archived_at ? ' · 보관됨' : ''} · ${memory.content}`,
+      `${memory.id} · ${memory.created_at}${memory.archived_at ? ' · 보관됨' : ''} · ${memory.content}`,
     );
   }
 }

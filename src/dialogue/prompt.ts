@@ -3,6 +3,7 @@ import { formatKnowledgeItem } from '../knowledge/filter.js';
 import type { ChatMessage } from '../llm/types.js';
 import { compareMemoryAge, formatMemoryLine } from '../memory/retrieve.js';
 import type { MemoryCandidate } from '../memory/retrieve.js';
+import { formatCalendarDay, seoulCalendarDay } from '../memory/summarize.js';
 import type {
   DialogueParticipant,
   KnowledgeItem,
@@ -28,7 +29,7 @@ export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
   memoryIds: string[];
-  prompt_format: 'v4';
+  prompt_format: 'v5';
 }
 
 function buildSystemMessage(input: PromptInput): ChatMessage {
@@ -62,7 +63,7 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
   if (input.memory?.items.length) {
     const { items, now } = input.memory;
     lines.push(
-      '[기억] (지난 일 중 떠오르는 것. 오래된 순)',
+      `[기억] (지금은 ${formatCalendarDay(seoulCalendarDay(now))}. 지난 일 중 떠오르는 것. 오래된 순)`,
       ...items.map((item) => formatMemoryLine(item, now)),
     );
   }
@@ -142,6 +143,6 @@ export function buildPrompt(
     messages: [buildSystemMessage(memory ? { ...input, memory } : input), ...history.dialogue],
     historyMessageIds: history.historyMessageIds,
     memoryIds: memory?.items.flatMap(({ source, id }) => (source === 'memory' ? [id] : [])) ?? [],
-    prompt_format: 'v4',
+    prompt_format: 'v5',
   };
 }
