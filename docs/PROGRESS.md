@@ -25,7 +25,7 @@
 
 1. **D-002 모델**: `exaone3.5:7.8b`로 결정(사용자). 남은 일: 5060 PC에서 확인. 라이선스 제약(연구 목적만, 출력으로 다른 모델 학습 금지 → D-010-3 영향)은 DESIGN D-002
 2. **프롬프트 개선**: v3 적용(v3b + 온도 0.5). 남은 문제: 지어내기 약 40%, 일부 상담원 문장. 8B 모델 한계에 가까워, 더 다듬으려면 기억(D-004 2단계)이나 12GB용 큰 모델을 검토한다 (`docs/MODEL_EVAL.md` "프롬프트 v3"
-3. **D-015 기억**: 설계 확정(`docs/DESIGN.md` D-015). PR #15 (D-015-A 마이그레이션): **IDEA WIKI 적용 완료**(2026-11-30, 사용자 승인, 이름 `npc_memory`). `save_memories` 8개 경로와 `save_generated_turn`의 `memory_ids` 저장을 롤백 블록으로 확인. B·C 병합. **남은 일: 실제 EXAONE 요약·회상 시험** `npx tsx scripts/memory-eval.ts` (2026-11-30 첫 실행은 PC 메모리 부족으로 Claude Code가 중단시킴. 다른 프로그램을 줄이고 다시 실행). 결과를 `docs/MODEL_EVAL.md` "D-015-C 기억 평가"에 적고, 최소 관련도·요약 프롬프트를 조정한다. 3060 PC에 `bge-m3` 받음. 남은 사용자 작업: 5060 PC에서 `ollama pull bge-m3`
+3. **D-015 기억**: 설계 확정(`docs/DESIGN.md` D-015). PR #15 (D-015-A 마이그레이션): **IDEA WIKI 적용 완료**(2026-11-30, 사용자 승인, 이름 `npc_memory`). `save_memories` 8개 경로와 `save_generated_turn`의 `memory_ids` 저장을 롤백 블록으로 확인. B·C 병합. 실제 EXAONE 요약·회상 1차 시험 완료(2026-11-30, `docs/MODEL_EVAL.md` "D-015-C 기억 평가 > 1차 결과"). **남은 일: 요약 프롬프트(중요도 열이 줄 번호가 됨, 최대 줄 수를 채우며 지어냄, "없음" 0/5)와 임베딩용 최소 관련도 조정** — 방향은 사용자 확인 대기. 3060 PC에 `bge-m3` 받음. 남은 사용자 작업: 5060 PC에서 `ollama pull bge-m3`
 
 ## 협업 모델 (2026-11-30 사용자 지시)
 
