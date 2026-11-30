@@ -417,6 +417,13 @@ npm run chat -- rooms
 2. **D-014-B** 순수 로직 + `MemoryStore` + 대화 진행 + 테스트 (DB·LLM 없이 완료 가능)
 3. **D-014-C** `SupabaseStore` + CLI + 예시 파일
 
+#### 구현 메모 (2026-11-30, D-014-B 리뷰)
+
+- **알려진 제약 — 프롬프트 재현**: 히스토리 이름표는 각 참여자의 *현재* 인물 버전 이름을 쓴다. 생성 뒤에 다른 인물의 이름이 바뀌면 `history_message_ids`와 스냅샷만으로는 당시 이름표를 정확히 재현하지 못한다. 이름 변경은 드물어 1단계에서는 받아들인다. 정확한 재현이 필요해지면 `generations`에 참여자별 버전 ID를 추가한다
+- 다시 들어온 NPC는 참여자 ID가 달라도 `persona_id`가 같으면 같은 인물의 발화(`assistant`)로 다룬다
+- `NpcStore.saveGeneratedTurn`은 발화·스냅샷·생성 로그(·평가)를 한 번에 저장하고, `expectedLastMessageId`로 그사이 다른 발화가 끼어들지 않았는지 확인한다
+- **D-014-C에서 할 일**: Data API는 여러 테이블 쓰기를 한 트랜잭션으로 묶지 못하므로, `saveGeneratedTurn`은 `npc` 스키마의 SQL 함수(RPC)로 구현한다(새 마이그레이션, 적용 전 사용자 확인). `messages.id`(bigint)는 JSON 숫자로 오므로 `bigint`로 바꿔 쓴다
+
 #### 확인된 사항 (2026-11-30)
 
 - **Data API에 `npc` 스키마를 노출한다**(D-013-5 승인, D-013-2 유지). 노출은 대시보드 설정이라 사용자가 한다. D-014-C에서 `SupabaseStore`를 실제로 붙이기 직전에 요청한다. 마이그레이션(D-014-A)에는 `service_role`에 `npc` 사용 권한을 주고 `anon`·`authenticated` 권한은 회수하는 SQL을 넣는다

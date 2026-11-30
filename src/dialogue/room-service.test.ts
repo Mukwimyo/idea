@@ -1,0 +1,212 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { loadNpcConfig } from '../config.js';
+import type { ChatResponse, LLMProvider } from '../llm/types.js';
+import { MemoryStore } from '../store/memory.js';
+import { buildPrompt } from './prompt.js';
+import { DialogueError, RoomService } from './room-service.js';
+import { chooseSpeaker } from './speaker.js';
+
+const now = () => new Date('2026-11-30T12:00:00Z');
+const config = loadNpcConfig({ NPC_STORE: 'memory', DIALOGUE_HISTORY_MESSAGES: '1' });
+const profile = {
+  name: '해진',
+  aliases: ['지도 선생'],
+  summary: '지도 제작자',
+  region: '항구',
+  affiliations: [],
+  personality: '조용하다',
+  speechStyle: '짧게 답한다',
+  background: '산에서 자랐다',
+};
+
+function reply(content: string, changes: Partial<ChatResponse> = {}): ChatResponse {
+  return {
+    content,
+    model: 'resolved-model',
+    options: { model: 'requested-model', temperature: 0.8, maxTokens: 300 },
+    finishReason: 'stop',
+    usage: { promptTokens: 35, completionTokens: 7 },
+    latencyMs: 10.7,
+    ...changes,
+  };
+}
+
+async function setup() {
+  const store = new MemoryStore(now);
+  const chat = vi.fn<LLMProvider['chat']>();
+  const provider: LLMProvider = { name: 'fake-model', chat, listModels: async () => [] };
+  const service = new RoomService(store, provider, config, now);
+  const version = await store.savePersonaVersion('hejin', profile);
+  const room = await store.createRoom('항구', '등대 아래');
+  const npc = await store.addParticipant(room.id, {
+    persona_id: version.persona_id,
+    user_name: null,
+  });
+  const user = await store.addParticipant(room.id, { persona_id: null, user_name: '손님' });
+  return { store, chat, service, version, room, npc, user };
+}
+
+describe('RoomService', () => {
+  it('발화, 생성 로그, SHA-256 스냅샷과 복수 평가를 저장한다', async () => {
+    const { store, chat, service, version, room, user, npc } = await setup();
+    await store.addMessage({ room_id: room.id, participant_id: user.id, content: '잘 들려?' });
+    const last = await store.addMessage({
+      room_id: room.id,
+      participant_id: user.id,
+      content: '안녕, 지도 선생.',
+    });
+    const raw = '지도 선생: *끄덕인다* 잘 들려.\n손님: 좋네.';
+    chat.mockResolvedValueOnce(reply(raw)).mockResolvedValueOnce(reply('이어서 말할게.'));
+
+    const first = await service.runTurn(room.id, {
+      model: 'requested-model',
+      rating: { verdict: 'good', reason: '상황에 맞는다.' },
+    });
+    const second = await service.runTurn(room.id, { speaker: 'hejin' });
+    const laterRating = await service.rateMessage({ message_id: first.message.id, verdict: 'bad' });
+
+    expect(first.message).toMatchObject({ content: '*끄덕인다* 잘 들려.', participant_id: npc.id });
+    expect(first.generation).toMatchObject({
+      message_id: first.message.id,
+      persona_version_id: version.id,
+      prompt_snapshot_id: first.snapshot.id,
+      history_message_ids: [last.id],
+      prompt_format: 'v1',
+      provider: 'fake-model',
+      model: 'resolved-model',
+      options: { model: 'requested-model', temperature: 0.8, maxTokens: 300 },
+      finish_reason: 'stop',
+      usage: { promptTokens: 35, completionTokens: 7 },
+      latency_ms: 11,
+      raw_content: raw,
+    });
+    expect(first.snapshot.sha256).toBe(
+      createHash('sha256').update(first.snapshot.content).digest('hex'),
+    );
+    expect(second.snapshot).toEqual(first.snapshot);
+    expect(second.generation).toMatchObject({
+      raw_content: null,
+      history_message_ids: [first.message.id],
+    });
+    expect(second.rating).toBeNull();
+    expect(first.rating).toMatchObject({
+      message_id: first.message.id,
+      verdict: 'good',
+      reason: '상황에 맞는다.',
+    });
+    expect(await store.getGeneration(first.message.id)).toEqual(first.generation);
+    expect(await store.getPromptSnapshot(first.generation.prompt_snapshot_id)).toEqual(
+      first.snapshot,
+    );
+    expect(await store.listRatings(first.message.id)).toEqual([first.rating, laterRating]);
+    expect((await store.listMessages(room.id)).slice(-2)).toEqual([first.message, second.message]);
+    expect(chat).toHaveBeenNthCalledWith(1, {
+      model: 'requested-model',
+      temperature: 0.8,
+      maxTokens: 300,
+      messages: [
+        { role: 'system', content: first.snapshot.content },
+        { role: 'user', content: '손님: 안녕, 지도 선생.' },
+      ],
+    });
+
+    const participants = await store.listParticipants(room.id);
+    const speaker = chooseSpeaker(participants, [], npc.id);
+    if (!speaker) throw new Error('테스트 NPC가 없습니다.');
+    const history = (await store.listMessages(room.id)).filter((message) =>
+      second.generation.history_message_ids.includes(message.id),
+    );
+    const rebuilt = buildPrompt({
+      speaker,
+      participants,
+      history,
+      room,
+      knowledge: [],
+      limits: config,
+    });
+    rebuilt.messages[0] = { role: 'system', content: second.snapshot.content };
+    expect(chat.mock.calls[1]?.[0].messages).toEqual(rebuilt.messages);
+  });
+
+  it('현재 인물 버전과 생성 시각에 맞는 지식만 스냅샷에 사용한다', async () => {
+    const { store, chat, service, version, room } = await setup();
+    const secret = {
+      title: '봉인',
+      content: '숨긴 지도',
+      kind: 'event',
+      visibility: 'private',
+    } as const;
+    await store.addKnowledgeItem({ ...secret, scope: ['hejin'], starts_at: now().toISOString() });
+    await store.addKnowledgeItem({ ...secret, title: '다른 인물의 비밀', scope: ['mora'] });
+    await store.addKnowledgeItem({
+      ...secret,
+      title: '지난 소문',
+      scope: ['hejin'],
+      ends_at: now().toISOString(),
+    });
+    chat.mockResolvedValue(reply('지도를 찾았어.'));
+    const first = await service.runTurn(room.id);
+    const next = await store.savePersonaVersion('hejin', { ...profile, name: '해린' });
+    const second = await service.runTurn(room.id);
+
+    expect(first.snapshot.content).toContain('[아는 것] - 봉인: 숨긴 지도');
+    expect(first.snapshot.content).not.toContain('다른 인물의 비밀');
+    expect(first.snapshot.content).not.toContain('지난 소문');
+    expect(first.generation.persona_version_id).toBe(version.id);
+    expect(second.generation.persona_version_id).toBe(next.id);
+    expect(second.snapshot.id).not.toBe(first.snapshot.id);
+    expect((await store.getPersonaVersion(first.generation.persona_version_id))?.profile.name).toBe(
+      '해진',
+    );
+  });
+
+  it('다듬은 결과가 비면 한 번 재생성하고 실제 저장한 응답의 로그만 남긴다', async () => {
+    const { store, chat, service, room } = await setup();
+    chat
+      .mockResolvedValueOnce(reply('해진:\n손님: 여보세요?'))
+      .mockResolvedValueOnce(reply('해진: 다시 왔어.', { finishReason: 'length', latencyMs: 4.2 }));
+    const result = await service.runTurn(room.id);
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(chat.mock.calls[1]).toEqual(chat.mock.calls[0]);
+    expect(await store.listMessages(room.id)).toEqual([result.message]);
+    expect(result.message.content).toBe('다시 왔어.');
+    expect(result.generation).toMatchObject({
+      raw_content: '해진: 다시 왔어.',
+      finish_reason: 'length',
+      latency_ms: 4,
+    });
+  });
+
+  it('두 번 모두 비면 empty_response 오류를 내고 발화를 남기지 않는다', async () => {
+    const { store, chat, service, room } = await setup();
+    chat.mockResolvedValue(reply('  '));
+    const turn = service.runTurn(room.id);
+    await expect(turn).rejects.toThrow(DialogueError);
+    await expect(turn).rejects.toMatchObject({ kind: 'empty_response' });
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(await store.listMessages(room.id)).toEqual([]);
+    expect(await store.getGeneration(1n)).toBeUndefined();
+    expect(await store.listRatings(1n)).toEqual([]);
+  });
+
+  it('공급자 오류는 재생성 없이 전파한다', async () => {
+    const { store, chat, service, room } = await setup();
+    const error = new Error('가짜 공급자 연결 실패');
+    chat.mockRejectedValue(error);
+    await expect(service.runTurn(room.id)).rejects.toBe(error);
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(await store.listMessages(room.id)).toEqual([]);
+  });
+
+  it('생성 도중 새 발화가 들어오면 이전 히스토리로 만든 턴을 저장하지 않는다', async () => {
+    const { store, chat, service, room, user } = await setup();
+    chat.mockImplementationOnce(async () => {
+      await store.addMessage({ room_id: room.id, participant_id: user.id, content: '잠깐!' });
+      return reply('안녕.');
+    });
+    await expect(service.runTurn(room.id)).rejects.toThrow('생성 중 새 발화');
+    expect((await store.listMessages(room.id)).map(({ content }) => content)).toEqual(['잠깐!']);
+    expect(await store.getGeneration(2n)).toBeUndefined();
+  });
+});

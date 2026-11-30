@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { PersonaProfile } from '../persona/types.js';
+import { MemoryStore } from '../store/memory.js';
+import type { Message } from '../store/types.js';
+import { buildPrompt } from './prompt.js';
+import type { PromptInput } from './prompt.js';
+
+const profile: PersonaProfile = {
+  name: '해진',
+  summary: '지도 제작자',
+  region: '항구',
+  affiliations: ['상회'],
+  personality: '조용하다',
+  speechStyle: '짧게 답한다',
+  background: '산에서 자랐다',
+};
+
+let input: PromptInput;
+let known: Awaited<ReturnType<MemoryStore['addKnowledgeItem']>>;
+
+beforeEach(async () => {
+  const store = new MemoryStore();
+  const room = await store.createRoom('바닷길', '등대 아래에 있다.');
+  const hejin = await store.savePersonaVersion('hejin', profile);
+  const mora = await store.savePersonaVersion('mora', { ...profile, name: '모라' });
+  const gone = await store.savePersonaVersion('gone', { ...profile, name: '떠난 사람' });
+  const self = await store.addParticipant(room.id, {
+    persona_id: hejin.persona_id,
+    user_name: null,
+  });
+  const friend = await store.addParticipant(room.id, {
+    persona_id: mora.persona_id,
+    user_name: null,
+  });
+  const user = await store.addParticipant(room.id, { persona_id: null, user_name: '손님' });
+  const left = await store.addParticipant(room.id, {
+    persona_id: gone.persona_id,
+    user_name: null,
+  });
+  known = await store.addKnowledgeItem({
+    title: '부두',
+    content: '문이 닫혔다.',
+    kind: 'fact',
+    visibility: 'public',
+  });
+  await store.addMessage({ room_id: room.id, participant_id: self.id, content: ' 먼저 왔어. ' });
+  await store.addMessage({ room_id: room.id, participant_id: friend.id, content: '안녕.' });
+  await store.addMessage({ room_id: room.id, participant_id: left.id, content: '갈게.' });
+  await store.addMessage({ room_id: room.id, participant_id: user.id, content: '출발할까?' });
+  await store.addMessage({ room_id: room.id, participant_id: self.id, content: '*끄덕인다*' });
+  await store.leaveParticipant(room.id, left.id);
+  const participants = await store.listParticipants(room.id);
+  const speaker = participants.find((participant) => participant.persona_id === hejin.persona_id);
+  if (!speaker?.persona) throw new Error('테스트 NPC가 없습니다.');
+  input = {
+    speaker,
+    room,
+    participants,
+    knowledge: [],
+    history: await store.listMessages(room.id),
+    limits: { historyCharBudget: 4000, historyMaxMessages: 30 },
+  };
+});
+
+describe('buildPrompt', () => {
+  it('빈 선택 항목은 생략하고 함께 있는 사람의 관계를 설명한다', () => {
+    const system = buildPrompt(input).messages[0].content;
+    expect(system).not.toContain('[관심사]');
+    expect(system).not.toContain('[말투 예시]');
+    expect(system).not.toContain('[아는 것] -');
+    expect(system).toContain('[함께 있는 사람] 모라 — 처음 보는 사람\n손님 — 처음 보는 사람');
+    expect(system).not.toContain('떠난 사람');
+
+    const speaker = structuredClone(input.speaker);
+    Object.assign(speaker.persona.version.profile, {
+      interests: ['별자리', '항해'],
+      exampleLines: ['어디 가?', '이리 와.'],
+      relationships: [{ slug: 'mora', description: '옛 친구' }],
+    });
+    const populated = buildPrompt({ ...input, speaker, knowledge: [known] }).messages[0].content;
+    expect(populated).toContain('[관심사] 별자리, 항해\n[말투 예시] - 어디 가?\n- 이리 와.');
+    expect(populated).toContain('[아는 것] - 부두: 문이 닫혔다.');
+    expect(populated).toContain('[함께 있는 사람] 모라 — 옛 친구');
+    expect(populated).toContain('[지금 상황] 등대 아래에 있다.');
+  });
+
+  it('시작과 이어 말하기를 넣고 연속 사용자 메시지를 합친다', () => {
+    const result = buildPrompt(input);
+    expect(result.prompt_format).toBe('v1');
+    expect(result.messages.slice(1)).toEqual([
+      { role: 'user', content: '(대화가 시작된다)' },
+      { role: 'assistant', content: ' 먼저 왔어. ' },
+      { role: 'user', content: '모라: 안녕.\n떠난 사람: 갈게.\n손님: 출발할까?' },
+      { role: 'assistant', content: '*끄덕인다*' },
+      { role: 'user', content: '(이어서 말한다)' },
+    ]);
+    expect(result.historyMessageIds).toEqual([1n, 2n, 3n, 4n, 5n]);
+  });
+
+  it('빈 히스토리에는 시작 메시지 하나를 넣는다', () => {
+    const result = buildPrompt({ ...input, history: [] });
+    expect(result.messages.slice(1)).toEqual([{ role: 'user', content: '(대화가 시작된다)' }]);
+    expect(result.historyMessageIds).toEqual([]);
+  });
+
+  it('재참여한 인물의 이전 발화도 assistant로 변환한다', () => {
+    const former = { ...input.speaker, left_at: '2026-11-30T12:00:00Z' };
+    const speaker = { ...input.speaker, id: 'rejoined' };
+    const result = buildPrompt({
+      ...input,
+      speaker,
+      participants: [...input.participants.filter(({ id }) => id !== former.id), former, speaker],
+      history: input.history.slice(0, 1),
+    });
+    expect(result.messages[2]).toEqual({ role: 'assistant', content: ' 먼저 왔어. ' });
+    expect(result.historyMessageIds).toEqual([1n]);
+  });
+
+  it('최신 발화부터 두 한도를 적용하고 입력은 그대로 유지한다', () => {
+    const history = Object.freeze(input.history.toReversed());
+    const exact = '손님: 출발할까?'.length + '*끄덕인다*'.length;
+    const limited = {
+      ...input,
+      history,
+      limits: { historyCharBudget: exact, historyMaxMessages: 30 },
+    };
+    expect(buildPrompt(limited).historyMessageIds).toEqual([4n, 5n]);
+    expect(
+      buildPrompt({ ...limited, limits: { historyCharBudget: exact, historyMaxMessages: 1 } })
+        .historyMessageIds,
+    ).toEqual([5n]);
+    expect(
+      buildPrompt({ ...limited, limits: { historyCharBudget: 1, historyMaxMessages: 30 } })
+        .historyMessageIds,
+    ).toEqual([]);
+    expect(buildPrompt(limited)).toEqual(buildPrompt({ ...limited, history: input.history }));
+    expect(history.map(({ id }: Message) => id)).toEqual([5n, 4n, 3n, 2n, 1n]);
+  });
+
+  it('연속 사용자 발화 사이의 줄바꿈을 글자 수 한도에 포함한다', () => {
+    const history = input.history.slice(1, 4);
+    const length = '떠난 사람: 갈게.\n손님: 출발할까?'.length;
+    const limited = {
+      ...input,
+      history,
+      limits: { historyCharBudget: length, historyMaxMessages: 30 },
+    };
+    expect(buildPrompt(limited).historyMessageIds).toEqual([3n, 4n]);
+    expect(
+      buildPrompt({ ...limited, limits: { ...limited.limits, historyCharBudget: length - 1 } })
+        .historyMessageIds,
+    ).toEqual([4n]);
+  });
+});
