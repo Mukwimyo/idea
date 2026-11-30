@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { MemoryCandidate } from '../memory/retrieve.js';
 import type { PersonaProfile } from '../persona/types.js';
 import { MemoryStore } from '../store/memory.js';
 import type { Message } from '../store/types.js';
@@ -63,6 +64,44 @@ beforeEach(async () => {
 });
 
 describe('buildPrompt', () => {
+  it('기억을 오래된 순으로 표시하고 같은 시각과 입력이면 동일한 v4를 만든다', () => {
+    const now = new Date('2026-11-30T12:00:00Z');
+    const event = (id: string, created_at: string): MemoryCandidate => ({
+      id,
+      source: 'event',
+      created_at,
+      content: id,
+      importance: 3,
+      about: [],
+    });
+    const populated = {
+      ...input,
+      knowledge: [known],
+      memory: {
+        now,
+        items: [
+          event('귀환', now.toISOString()),
+          event('출발', '2026-10-30T12:00:00Z'),
+          event('계약', '2026-11-29T12:00:00Z'),
+          event('항해', '2026-11-26T12:00:00Z'),
+        ],
+      },
+    };
+    const result = buildPrompt(populated);
+    const system = result.messages[0].content;
+    expect(system).toContain(
+      '[아는 것] - 부두: 문이 닫혔다.\n[기억] (지난 일 중 떠오르는 것. 오래된 순)\n- 오래전 출발\n- 4일 전 항해\n- 어제 계약\n- 오늘 귀환\n[지금 상황]',
+    );
+    expect(system).toContain(
+      '- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다\n- [아는 것]과 설정에 없는 일은 모른다.',
+    );
+    expect(result.memoryIds).toEqual([]);
+    expect(buildPrompt(structuredClone(populated))).toEqual(result);
+    expect(
+      buildPrompt({ ...populated, memory: { now, items: [] } }).messages[0].content,
+    ).not.toContain('[기억] (지난 일 중 떠오르는 것. 오래된 순)');
+  });
+
   it('빈 선택 항목은 생략하고 함께 있는 사람의 관계를 설명한다', () => {
     const system = buildPrompt(input).messages[0].content;
     expect(system).not.toContain('[관심사]');
@@ -86,7 +125,7 @@ describe('buildPrompt', () => {
 
   it('시작과 이어 말하기를 넣고 연속 사용자 메시지를 합친다', () => {
     const result = buildPrompt(input);
-    expect(result.prompt_format).toBe('v3');
+    expect(result.prompt_format).toBe('v4');
     expect(result.messages.slice(1)).toEqual([
       { role: 'user', content: '(대화가 시작된다)' },
       { role: 'assistant', content: ' 먼저 왔어. ' },

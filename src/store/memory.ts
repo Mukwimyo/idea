@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { MemoryProgressError } from '../memory/types.js';
+import type { Memory, MemoryProgress, SaveMemories } from '../memory/types.js';
 import type { PersonaProfile } from '../persona/types.js';
 import { validatePersonaProfile } from '../persona/validate.js';
 import type {
@@ -35,6 +37,8 @@ export class MemoryStore implements NpcStore {
   readonly #snapshotsByHash = new Map<string, PromptSnapshot>();
   readonly #generations = new Map<MessageId, Generation>();
   readonly #ratings = new Map<MessageId, Rating[]>();
+  readonly #memories = new Map<string, Memory>();
+  readonly #memoryProgress = new Map<string, MemoryProgress>();
   #nextMessageId = 1n;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -252,6 +256,50 @@ export class MemoryStore implements NpcStore {
 
   async listRatings(messageId: MessageId): Promise<Rating[]> {
     return structuredClone(this.#ratings.get(messageId) ?? []);
+  }
+
+  async listMemories(personaId: string): Promise<Memory[]> {
+    return structuredClone(
+      [...this.#memories.values()].filter((row) => row.persona_id === personaId),
+    );
+  }
+
+  async getMemoryProgress(roomId: string, personaId: string): Promise<MemoryProgress | undefined> {
+    return structuredClone(this.#memoryProgress.get(`${roomId}:${personaId}`));
+  }
+
+  async saveMemories(input: SaveMemories): Promise<Memory[]> {
+    const { roomId, personaId, expectedLastMessageId, newLastMessageId, memories } = input;
+    const key = `${roomId}:${personaId}`;
+    const current = this.#memoryProgress.get(key)?.last_message_id ?? null;
+    if (current !== expectedLastMessageId) throw new MemoryProgressError('PNC08');
+    if (newLastMessageId == null || (current !== null && newLastMessageId <= current)) {
+      throw new MemoryProgressError('PNC09');
+    }
+    if (!this.#rooms.has(roomId)) throw new Error('대화방을 찾을 수 없습니다.');
+    if (!this.#personas.has(personaId)) throw new Error('인물을 찾을 수 없습니다.');
+    const createdAt = this.now().toISOString();
+    const rows = structuredClone(memories).map((memory): Memory => ({
+      ...memory,
+      id: randomUUID(),
+      room_id: roomId,
+      persona_id: personaId,
+      created_at: createdAt,
+      archived_at: null,
+    }));
+    for (const row of rows) this.#memories.set(row.id, row);
+    this.#memoryProgress.set(key, {
+      room_id: roomId,
+      persona_id: personaId,
+      last_message_id: newLastMessageId,
+      updated_at: createdAt,
+    });
+    return structuredClone(rows);
+  }
+
+  async archiveMemory(id: string): Promise<void> {
+    const row = this.#memories.get(id);
+    if (row) row.archived_at ??= this.now().toISOString();
   }
 
   #requireOpenRoom(roomId: string): void {

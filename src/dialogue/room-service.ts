@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { DialogueConfig } from '../config.js';
+import type { DialogueConfig, MemoryConfig } from '../config.js';
 import { filterKnowledge } from '../knowledge/filter.js';
+import type { EmbeddingProvider } from '../llm/embedding.js';
+import { OpenAICompatibleProvider } from '../llm/openai-compatible.js';
 import type { ChatRequest, LLMProvider } from '../llm/types.js';
+import { MemoryService } from '../memory/memory-service.js';
 import type {
   DialogueParticipant,
   NewRating,
@@ -10,7 +13,7 @@ import type {
   SavedTurn,
 } from '../store/types.js';
 import { postprocessResponse } from './postprocess.js';
-import { buildPrompt } from './prompt.js';
+import { buildPrompt, buildPromptHistory } from './prompt.js';
 import { chooseSpeaker, participantName } from './speaker.js';
 
 const dialogueErrorMessages = {
@@ -37,12 +40,25 @@ function participantNames(participant: DialogueParticipant): string[] {
 }
 
 export class RoomService {
+  private readonly memory?: MemoryService;
+
   constructor(
     private readonly store: NpcStore,
     private readonly provider: LLMProvider,
-    private readonly config: DialogueConfig,
+    private readonly config: DialogueConfig & { memory?: MemoryConfig },
     private readonly now: () => Date = () => new Date(),
-  ) {}
+    embedding?: EmbeddingProvider,
+  ) {
+    if (config.memory?.enabled) {
+      const model = config.memory.embeddingModel;
+      const embedder =
+        embedding ??
+        (model && provider instanceof OpenAICompatibleProvider
+          ? provider.createEmbeddingProvider(model)
+          : undefined);
+      this.memory = new MemoryService(store, provider, config.memory, embedder);
+    }
+  }
 
   async runTurn(roomId: string, options: TurnOptions = {}): Promise<SavedTurn> {
     const room = await this.store.getRoom(roomId);
@@ -59,20 +75,33 @@ export class RoomService {
     if (!speaker) throw new DialogueError('no_speaker');
 
     const { slug, version } = speaker.persona;
+    const now = this.now();
     const knowledge = filterKnowledge(
       items,
       { slug, profile: version.profile },
-      this.now(),
+      now,
       this.config.knowledgeCharBudget,
     );
-    const prompt = buildPrompt({
+    const promptInput = {
       speaker,
       room,
       participants,
       knowledge,
       history,
       limits: this.config,
-    });
+    };
+    const promptHistory = buildPromptHistory(promptInput);
+    const memories =
+      (await this.memory?.selectForTurn({
+        room,
+        speaker,
+        participants,
+        history,
+        oldestHistoryId: promptHistory.historyMessageIds[0],
+        items,
+        now,
+      })) ?? [];
+    const prompt = buildPrompt({ ...promptInput, memory: { items: memories, now } }, promptHistory);
     const request: ChatRequest = {
       ...requestOptions,
       messages: prompt.messages,
@@ -92,12 +121,13 @@ export class RoomService {
     if (!content) throw new DialogueError('empty_response');
 
     const system = prompt.messages[0].content;
-    return this.store.saveGeneratedTurn({
+    const saved = await this.store.saveGeneratedTurn({
       message: { room_id: roomId, participant_id: speaker.id, content },
       snapshot: { content: system, sha256: createHash('sha256').update(system).digest('hex') },
       generation: {
         persona_version_id: version.id,
         history_message_ids: prompt.historyMessageIds,
+        memory_ids: prompt.memoryIds,
         prompt_format: prompt.prompt_format,
         provider: this.provider.name,
         model: response.model,
@@ -110,6 +140,15 @@ export class RoomService {
       expectedLastMessageId: history.at(-1)?.id ?? null,
       ...(rating ? { rating } : {}),
     });
+    try {
+      await this.memory?.afterTurn(roomId, requestOptions);
+    } catch (error) {
+      console.warn(
+        '발화는 저장했지만 기억 요약에 실패했습니다:',
+        error instanceof Error ? error.message : error,
+      );
+    }
+    return saved;
   }
 
   async rateMessage(input: NewRating): Promise<Rating> {

@@ -1,4 +1,6 @@
 import type { LLMConfig } from './config.js';
+import { OpenAICompatibleEmbeddingProvider } from './embedding.js';
+import { requestJson } from './transport.js';
 import { LLMError } from './errors.js';
 import type { ChatRequest, ChatResponse, LLMProvider } from './types.js';
 
@@ -28,7 +30,9 @@ export class OpenAICompatibleProvider implements LLMProvider {
     const stop = request.stop?.slice();
     const model = request.model ?? this.#config.model;
     const startedAt = this.#now();
-    const result = await this.#requestJson(
+    const result = await requestJson(
+      this.#config,
+      this.#fetch,
       '/chat/completions',
       {
         method: 'POST',
@@ -82,7 +86,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
   }
 
   async listModels(): Promise<string[]> {
-    const result = await this.#requestJson('/models', { method: 'GET' }, this.#config.timeoutMs);
+    const result = await requestJson(
+      this.#config,
+      this.#fetch,
+      '/models',
+      { method: 'GET' },
+      this.#config.timeoutMs,
+    );
     if (!isObject(result) || !Array.isArray(result.data)) {
       throw new LLMError('invalid_response', 'LLM 응답에 모델 목록이 없습니다.');
     }
@@ -95,52 +105,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     });
   }
 
-  async #requestJson(
-    path: string,
-    init: RequestInit,
-    timeoutMs: number,
-    externalSignal?: AbortSignal,
-  ): Promise<unknown> {
-    const timeoutSignal = AbortSignal.timeout(timeoutMs);
-    const signal = externalSignal
-      ? AbortSignal.any([externalSignal, timeoutSignal])
-      : timeoutSignal;
-    const { baseUrl, apiKey } = this.#config;
-    const headers = new Headers({ 'Content-Type': 'application/json' });
-    if (apiKey) headers.set('Authorization', `Bearer ${apiKey}`);
-
-    let response: Response;
-    let body: string;
-    try {
-      signal.throwIfAborted();
-      response = await this.#fetch(`${baseUrl}${path}`, { ...init, headers, signal });
-      body = await response.text();
-      signal.throwIfAborted();
-    } catch (cause) {
-      if (signal.aborted) {
-        if (timeoutSignal.aborted && signal.reason === timeoutSignal.reason) {
-          throw new LLMError('timeout', 'LLM 요청 제한 시간을 초과했습니다.', { cause });
-        }
-        throw new LLMError('aborted', 'LLM 요청이 취소되었습니다.', { cause });
-      }
-      throw new LLMError('network', 'LLM 서버와 통신하지 못했습니다.', { cause });
-    }
-
-    if (!response.ok) {
-      const excerpt = (apiKey ? body.replaceAll(apiKey, '[가림]') : body).slice(0, 500);
-      throw new LLMError(
-        'http',
-        `LLM 서버가 HTTP ${response.status} 오류를 반환했습니다. ${excerpt}`,
-        {
-          status: response.status,
-        },
-      );
-    }
-
-    try {
-      return JSON.parse(body);
-    } catch (cause) {
-      throw new LLMError('invalid_response', 'LLM 응답이 유효한 JSON이 아닙니다.', { cause });
-    }
+  createEmbeddingProvider(model: string): OpenAICompatibleEmbeddingProvider {
+    return new OpenAICompatibleEmbeddingProvider({ ...this.#config, model }, this.#fetch);
   }
 }

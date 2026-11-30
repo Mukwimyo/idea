@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { loadNpcConfig } from '../config.js';
+import type { NewMemory } from '../memory/types.js';
 import type { ChatResponse, LLMProvider } from '../llm/types.js';
 import { MemoryStore } from '../store/memory.js';
 import { buildPrompt } from './prompt.js';
@@ -18,6 +19,18 @@ const profile = {
   personality: '조용하다',
   speechStyle: '짧게 답한다',
   background: '산에서 자랐다',
+};
+const memory: NewMemory = {
+  kind: 'episode',
+  content: '지도 약속',
+  importance: 5,
+  about: ['손님'],
+  first_message_id: 1n,
+  last_message_id: 1n,
+  embedding: null,
+  embedding_model: null,
+  model: 'summary-model',
+  prompt_format: 'm1',
 };
 
 function reply(content: string, changes: Partial<ChatResponse> = {}): ChatResponse {
@@ -44,10 +57,134 @@ async function setup() {
     user_name: null,
   });
   const user = await store.addParticipant(room.id, { persona_id: null, user_name: '손님' });
-  return { store, chat, service, version, room, npc, user };
+  return { store, chat, provider, service, version, room, npc, user };
 }
 
 describe('RoomService', () => {
+  it('실제 프롬프트 히스토리와 겹치지 않는 기억만 넣고 기억 행 ID를 저장한다', async () => {
+    const { store, chat, service, version, room, user } = await setup();
+    const earlier = await store.addMessage({
+      room_id: room.id,
+      participant_id: user.id,
+      content: '지도 약속',
+    });
+    const latest = await store.addMessage({
+      room_id: room.id,
+      participant_id: user.id,
+      content: '지도 약속',
+    });
+    const [kept, , archived] = await store.saveMemories({
+      roomId: room.id,
+      personaId: version.persona_id,
+      expectedLastMessageId: null,
+      newLastMessageId: latest.id,
+      memories: [
+        { ...memory, first_message_id: earlier.id, last_message_id: earlier.id },
+        {
+          ...memory,
+          content: '지도 약속 겹침',
+          first_message_id: latest.id,
+          last_message_id: latest.id,
+        },
+        { ...memory, content: '지도 약속 보관됨' },
+      ],
+    });
+    if (!kept || !archived) throw new Error('테스트 기억이 없습니다.');
+    await store.archiveMemory(archived.id);
+    await store.addKnowledgeItem({
+      title: '지도 약속',
+      content: '지난 행사',
+      kind: 'event',
+      visibility: 'public',
+      ends_at: now().toISOString(),
+    });
+    chat.mockResolvedValue(reply('지도를 준비했어.'));
+    const result = await service.runTurn(room.id);
+    expect(result.generation.history_message_ids).toEqual([latest.id]);
+    expect(result.generation.memory_ids).toEqual([kept.id]);
+    expect(result.snapshot.content).toContain('[기억] (지난 일 중 떠오르는 것. 오래된 순)');
+    expect(result.snapshot.content).toContain('- 오늘 지도 약속: 지난 행사');
+    expect(result.snapshot.content).toContain('- 오늘 지도 약속\n');
+    expect(result.snapshot.content).not.toContain('지도 약속 겹침');
+    expect(result.snapshot.content).not.toContain('지도 약속 보관됨');
+    expect((await store.getGeneration(result.message.id))?.memory_ids).toEqual([kept.id]);
+  });
+
+  it('턴을 먼저 저장한 뒤 기준에 도달한 기억을 요약한다', async () => {
+    const { store, chat, service, version, room, user } = await setup();
+    for (let i = 0; i < 11; i++) {
+      await store.addMessage({ room_id: room.id, participant_id: user.id, content: '지도 약속' });
+    }
+    chat
+      .mockResolvedValueOnce(reply('지도를 가져올게.'))
+      .mockImplementationOnce(async (request) => {
+        const latest = (await store.listMessages(room.id)).at(-1);
+        expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v4' });
+        expect(request.messages[1]?.content).toContain('해진: 지도를 가져올게.');
+        return reply('4 | 손님 | 지도를 가져오기로 했다.');
+      });
+    const result = await service.runTurn(room.id);
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(await store.getMemoryProgress(room.id, version.persona_id)).toMatchObject({
+      last_message_id: result.message.id,
+    });
+
+    const nextRoom = await store.createRoom('등대', '지도를 가져오기로 했다');
+    await store.addParticipant(nextRoom.id, { persona_id: version.persona_id, user_name: null });
+    chat.mockResolvedValueOnce(reply('약속한 지도야.'));
+    const next = await service.runTurn(nextRoom.id);
+    const earlier = (await store.listMemories(version.persona_id))[0];
+    expect(next.generation.memory_ids).toEqual([earlier?.id]);
+    expect(next.snapshot.content).toContain('- 오늘 지도를 가져오기로 했다.');
+  });
+
+  it('요약에 실패해도 저장한 턴을 반환하고 다음 턴에 다시 요약한다', async () => {
+    const { store, chat, service, version, room, user } = await setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 11; i++) {
+        await store.addMessage({ room_id: room.id, participant_id: user.id, content: '지도 약속' });
+      }
+      chat
+        .mockResolvedValueOnce(reply('지도를 가져올게.'))
+        .mockRejectedValueOnce(new Error('요약 실패'));
+      const first = await service.runTurn(room.id);
+      expect(await store.getGeneration(first.message.id)).toEqual(first.generation);
+      expect(await store.getMemoryProgress(room.id, version.persona_id)).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith('발화는 저장했지만 기억 요약에 실패했습니다:', '요약 실패');
+
+      chat.mockResolvedValueOnce(reply('내일 올게.')).mockResolvedValueOnce(reply('없음'));
+      const second = await service.runTurn(room.id);
+      expect(await store.getMemoryProgress(room.id, version.persona_id)).toMatchObject({
+        last_message_id: second.message.id,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('기억 옵션이 꺼지면 검색과 요약 없이 v4 턴을 저장한다', async () => {
+    const { store, chat, provider, room, user } = await setup();
+    const disabled = new RoomService(
+      store,
+      provider,
+      loadNpcConfig({ MEMORY_ENABLED: 'false' }),
+      now,
+    );
+    const readMemories = vi.spyOn(store, 'listMemories');
+    const readProgress = vi.spyOn(store, 'getMemoryProgress');
+    for (let i = 0; i < 11; i++) {
+      await store.addMessage({ room_id: room.id, participant_id: user.id, content: '지도 약속' });
+    }
+    chat.mockResolvedValue(reply('지도를 가져올게.'));
+    const result = await disabled.runTurn(room.id);
+    expect(result.generation).toMatchObject({ prompt_format: 'v4', memory_ids: [] });
+    expect(result.snapshot.content).not.toContain('[기억] (지난 일 중 떠오르는 것. 오래된 순)');
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(readMemories).not.toHaveBeenCalled();
+    expect(readProgress).not.toHaveBeenCalled();
+  });
+
   it('발화, 생성 로그, SHA-256 스냅샷과 복수 평가를 저장한다', async () => {
     const { store, chat, service, version, room, user, npc } = await setup();
     await store.addMessage({ room_id: room.id, participant_id: user.id, content: '잘 들려?' });
@@ -72,7 +209,7 @@ describe('RoomService', () => {
       persona_version_id: version.id,
       prompt_snapshot_id: first.snapshot.id,
       history_message_ids: [last.id],
-      prompt_format: 'v3',
+      prompt_format: 'v4',
       provider: 'fake-model',
       model: 'resolved-model',
       options: { model: 'requested-model', temperature: 0.5, maxTokens: 300 },

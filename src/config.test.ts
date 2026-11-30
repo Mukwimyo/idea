@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { loadNpcConfig } from './config.js';
 
+const memoryDefaults = {
+  enabled: true,
+  embeddingModel: 'bge-m3',
+  chunkMessages: 12,
+  minMessages: 4,
+  maxPerChunk: 5,
+  temperature: 0.2,
+  charBudget: 600,
+  maxItems: 5,
+  halfLifeHours: 72,
+};
+
 describe('loadNpcConfig', () => {
-  it('D-014 기본값을 사용한다', () => {
+  it('D-014와 D-015 기본값을 사용한다', () => {
     expect(loadNpcConfig({})).toEqual({
       store: 'supabase',
       temperature: 0.5,
@@ -10,6 +22,7 @@ describe('loadNpcConfig', () => {
       historyCharBudget: 4000,
       historyMaxMessages: 30,
       knowledgeCharBudget: 1500,
+      memory: memoryDefaults,
     });
   });
 
@@ -30,6 +43,33 @@ describe('loadNpcConfig', () => {
       historyCharBudget: 120,
       historyMaxMessages: 0,
       knowledgeCharBudget: 0,
+      memory: memoryDefaults,
+    });
+  });
+
+  it('기억 설정을 읽고 빈 임베딩 모델을 허용한다', () => {
+    expect(
+      loadNpcConfig({
+        MEMORY_ENABLED: 'false',
+        EMBEDDING_MODEL: ' ',
+        MEMORY_CHUNK_MESSAGES: '8',
+        MEMORY_MIN_MESSAGES: '3',
+        MEMORY_MAX_PER_CHUNK: '2',
+        MEMORY_TEMPERATURE: '0',
+        MEMORY_CHAR_BUDGET: '350',
+        MEMORY_MAX_ITEMS: '4',
+        MEMORY_HALF_LIFE_HOURS: '36.5',
+      }).memory,
+    ).toEqual({
+      enabled: false,
+      embeddingModel: '',
+      chunkMessages: 8,
+      minMessages: 3,
+      maxPerChunk: 2,
+      temperature: 0,
+      charBudget: 350,
+      maxItems: 4,
+      halfLifeHours: 36.5,
     });
   });
 
@@ -41,6 +81,9 @@ describe('loadNpcConfig', () => {
     ['DIALOGUE_HISTORY_CHARS', ' '],
     ['DIALOGUE_HISTORY_MESSAGES', '2.5'],
     ['DIALOGUE_KNOWLEDGE_CHARS', '-1'],
+    ['MEMORY_ENABLED', 'yes'],
+    ['MEMORY_CHUNK_MESSAGES', '0'],
+    ['MEMORY_HALF_LIFE_HOURS', '0'],
   ])('%s 값이 %s이면 오류를 내고 변수명을 알린다', (key, value) => {
     expect(() => loadNpcConfig({ [key]: value })).toThrow(key);
   });

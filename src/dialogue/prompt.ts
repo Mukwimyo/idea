@@ -1,6 +1,8 @@
 import type { DialogueConfig } from '../config.js';
 import { formatKnowledgeItem } from '../knowledge/filter.js';
 import type { ChatMessage } from '../llm/types.js';
+import { compareMemoryAge, formatMemoryLine } from '../memory/retrieve.js';
+import type { MemoryCandidate } from '../memory/retrieve.js';
 import type {
   DialogueParticipant,
   KnowledgeItem,
@@ -19,12 +21,14 @@ export interface PromptInput {
   knowledge: readonly KnowledgeItem[];
   history: readonly Message[];
   limits: Pick<DialogueConfig, 'historyCharBudget' | 'historyMaxMessages'>;
+  memory?: { items: readonly MemoryCandidate[]; now: Date };
 }
 
 export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
-  prompt_format: 'v3';
+  memoryIds: string[];
+  prompt_format: 'v4';
 }
 
 function buildSystemMessage(input: PromptInput): ChatMessage {
@@ -55,6 +59,13 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
     lines.push(`[말투 예시] ${profile.exampleLines.map((line) => `- ${line}`).join('\n')}`);
   }
   if (knowledge.length) lines.push(`[아는 것] ${knowledge.map(formatKnowledgeItem).join('\n')}`);
+  if (input.memory?.items.length) {
+    const { items, now } = input.memory;
+    lines.push(
+      '[기억] (지난 일 중 떠오르는 것. 오래된 순)',
+      ...items.map((item) => formatMemoryLine(item, now)),
+    );
+  }
   lines.push(
     `[지금 상황] ${room.setting}`,
     people.length ? `[함께 있는 사람] ${people.join('\n')}` : '[함께 있는 사람]',
@@ -65,12 +76,15 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
     '- 상담원처럼 끝인사나 도움 제안("더 궁금한 점 있으신가요?" 등)을 하지 않는다',
     '- [지금 상황]에 없는 시대의 물건이나 기관(인터넷, 웹사이트, 앱 등)을 꺼내지 않는다',
     '- 상대의 말이 [아는 것]과 다르면 맞장구치지 말고 바로잡는다',
+    '- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다',
     '- [아는 것]과 설정에 없는 일은 모른다. 특히 다른 사람의 물건·사정·비밀을 물으면 지어내지 말고 "그건 잘 모릅니다", "본인에게 물어보세요"처럼 답한다',
   );
   return { role: 'system', content: lines.join('\n') };
 }
 
-export function buildPrompt(input: PromptInput): DialoguePrompt {
+export function buildPromptHistory(
+  input: Pick<PromptInput, 'speaker' | 'participants' | 'history' | 'limits'>,
+) {
   const { speaker, history, limits } = input;
   const participants = new Map(
     input.participants.map((participant) => [participant.id, participant]),
@@ -113,9 +127,21 @@ export function buildPrompt(input: PromptInput): DialoguePrompt {
     dialogue.unshift({ role: 'user', content: '(대화가 시작된다)' });
   }
 
+  return { dialogue, historyMessageIds: ids.reverse() };
+}
+
+export function buildPrompt(
+  input: PromptInput,
+  history = buildPromptHistory(input),
+): DialoguePrompt {
+  const memory = input.memory && {
+    ...input.memory,
+    items: input.memory.items.toSorted(compareMemoryAge),
+  };
   return {
-    messages: [buildSystemMessage(input), ...dialogue],
-    historyMessageIds: ids.reverse(),
-    prompt_format: 'v3',
+    messages: [buildSystemMessage(memory ? { ...input, memory } : input), ...history.dialogue],
+    historyMessageIds: history.historyMessageIds,
+    memoryIds: memory?.items.flatMap(({ source, id }) => (source === 'memory' ? [id] : [])) ?? [],
+    prompt_format: 'v4',
   };
 }
