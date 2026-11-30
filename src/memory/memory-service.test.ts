@@ -5,7 +5,7 @@ import type { EmbeddingProvider } from '../llm/embedding.js';
 import type { ChatResponse, LLMProvider } from '../llm/types.js';
 import { MemoryStore } from '../store/memory.js';
 import { MemoryService } from './memory-service.js';
-import { parseSummary } from './summarize.js';
+import { isSmallTalkOnly, parseSummary } from './summarize.js';
 
 const profile = {
   name: '해진',
@@ -53,6 +53,34 @@ async function setup() {
   };
   return { now, tick, store, chat, provider, embed, service, room, personaId, join, add };
 }
+
+describe('인사·맞장구 판정', () => {
+  const greetings = ['안녕하세요.', '안녕하세요.', '그럼 이만 가볼게요.', '네. 안녕히 가세요.'].map(
+    (content) => ({ content }),
+  );
+
+  it('평가의 인사 장면 네 발화를 인사로 판정한다', () => {
+    expect(isSmallTalkOnly(greetings)).toBe(true);
+  });
+
+  it('인사 사이에 약속이 섞이면 인사로 판정하지 않는다', () => {
+    expect(
+      isSmallTalkOnly([
+        ...greetings.slice(0, 2),
+        { content: '일곱 시에 갈게요' },
+        ...greetings.slice(2),
+      ]),
+    ).toBe(false);
+  });
+
+  it('문장부호와 기호뿐인 발화를 인사로 판정한다', () => {
+    expect(isSmallTalkOnly([{ content: ' .,!?~…· 🎉 + ' }])).toBe(true);
+  });
+
+  it('빈 묶음을 인사로 판정한다', () => {
+    expect(isSmallTalkOnly([])).toBe(true);
+  });
+});
 
 describe('기억 요약', () => {
   it('유효한 줄만 받고 참여자 이름·별칭을 맞춘 뒤 최대 줄 수를 적용한다', async () => {
@@ -129,8 +157,13 @@ describe('기억 요약', () => {
     expect(chat).toHaveBeenCalledTimes(2);
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ model: 'requested-model', temperature: 0.2 });
     const prompt = chat.mock.calls[0]?.[0].messages.map(({ content }) => content).join('\n');
+    expect(prompt).toContain('[해진] 지도 제작자 / 성격: 조용하다\n[상황] 등대 아래\n[대화]');
+    expect(prompt).not.toContain('[대화 날짜]');
     expect(prompt).toContain(
-      '[해진] 지도 제작자 / 성격: 조용하다\n[상황] 등대 아래\n[대화 날짜] 11월 30일 (월)\n[대화]',
+      '오늘·내일·모레·어제 같은 말은 대화에 나온 그대로 쓴다. 날짜로 바꾸지 않는다',
+    );
+    expect(prompt).toContain(
+      '[예시 출력]\n다온, 유라 | 다온은 내일 원고를 가져와 유라와 함께 읽기로 했다.',
     );
     expect(prompt).toContain('손님: 지도 약속');
     expect(prompt).toContain('꼭 기억할 일만, 보통 0~3줄');
@@ -150,7 +183,7 @@ describe('기억 요약', () => {
         embedding_model: 'bge-m3',
         content: '해진은 12월 1일 손님에게 지도를 주겠다고 약속했다.',
         importance: 3,
-        prompt_format: 'm2',
+        prompt_format: 'm3',
         model: 'summary-chat',
       },
     ]);
@@ -163,6 +196,37 @@ describe('기억 요약', () => {
     await service.afterTurn(room.id);
     expect(chat).toHaveBeenCalledTimes(4);
     expect((await store.listMemories(personaId))[1]?.first_message_id).toBe(next?.id);
+  });
+
+  it('인사뿐인 묶음은 요약과 임베딩 없이 진행 위치만 저장한다', async () => {
+    const { store, room, personaId, join, add, chat, embed, service } = await setup();
+    const npc = await join();
+    await add(11, '안녕하세요.');
+    const last = await store.addMessage({
+      room_id: room.id,
+      participant_id: npc.id,
+      content: '네. 안녕히 가세요.',
+    });
+    const onSummary = vi.fn();
+    const saveMemories = vi.spyOn(store, 'saveMemories');
+
+    await service.afterTurn(room.id, {}, onSummary);
+    await service.afterTurn(room.id, {}, onSummary);
+
+    expect(chat).not.toHaveBeenCalled();
+    expect(embed).not.toHaveBeenCalled();
+    expect(onSummary).not.toHaveBeenCalled();
+    expect(saveMemories).toHaveBeenCalledExactlyOnceWith({
+      roomId: room.id,
+      personaId,
+      expectedLastMessageId: null,
+      newLastMessageId: last.id,
+      memories: [],
+    });
+    expect(await store.listMemories(personaId)).toEqual([]);
+    expect(await store.getMemoryProgress(room.id, personaId)).toMatchObject({
+      last_message_id: last.id,
+    });
   });
 
   it('나간 NPC의 남은 발화만 flush하고 최소 개수를 적용한다', async () => {

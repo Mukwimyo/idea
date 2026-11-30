@@ -11,7 +11,7 @@ import { chooseSpeaker } from '../src/dialogue/speaker.js';
 import { loadLLMConfig, OpenAICompatibleProvider } from '../src/llm/index.js';
 import { memoryQuery, minMemoryRelevance } from '../src/memory/retrieve.js';
 import { bigramJaccard, cosineSimilarity, isUsableVector } from '../src/memory/similarity.js';
-import { buildSummaryPrompt, parseSummary } from '../src/memory/summarize.js';
+import { buildSummaryPrompt, isSmallTalkOnly, parseSummary } from '../src/memory/summarize.js';
 import { MemoryStore } from '../src/store/memory.js';
 
 type Line = readonly [speaker: 'npc' | 'user', content: string];
@@ -129,6 +129,7 @@ for (const scene of scenes) {
   const last = history.at(-1);
   if (!last) throw new Error(`예시 대화에 발화가 없습니다 (${scene.title}).`);
   const lastMessageDate = new Date(last.created_at);
+  const smallTalkOnly = isSmallTalkOnly(history);
   const messages = buildSummaryPrompt(speaker, room, history, participants);
   const { name } = speaker.persona.version.profile;
   report.push(
@@ -153,10 +154,9 @@ for (const scene of scenes) {
     console.log(`${llm.model} · 요약 · ${scene.title} · ${run}회`);
     report.push(`### ${run}회`, '');
     try {
-      const { content, finishReason } = await provider.chat({
-        messages,
-        temperature: memory.temperature,
-      });
+      const { content, finishReason } = smallTalkOnly
+        ? { content: '없음', finishReason: undefined }
+        : await provider.chat({ messages, temperature: memory.temperature });
       const lines = content.split(/\r?\n/).filter((line) => line.trim());
       const { items, malformed } = parseSummary(
         content,
@@ -178,8 +178,9 @@ for (const scene of scenes) {
       outputLines += lines.length;
       parsedLines += storedCount;
       noneResponses += Number(none);
+      const status = smallTalkOnly ? '코드에서 거름' : `종료 ${finishReason}`;
       report.push(
-        `출력 ${lines.length}줄 · 보관 가능 ${storedCount}줄 · 형식 오류 ${invalid}줄${none ? ' · 없음 응답' : ''}${overLimit ? ' · 최대 줄 수 초과' : ''}${formatError ? ' · 형식 오류 응답' : ''} · 종료 ${finishReason}`,
+        `출력 ${lines.length}줄 · 보관 가능 ${storedCount}줄 · 형식 오류 ${invalid}줄${none ? ' · 없음 응답' : ''}${overLimit ? ' · 최대 줄 수 초과' : ''}${formatError ? ' · 형식 오류 응답' : ''} · ${status}`,
         '',
         quote(content),
         '',

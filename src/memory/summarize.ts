@@ -5,7 +5,57 @@ import type { DialogueParticipant, Message, Room } from '../store/types.js';
 import { compareTimestamps } from './timestamp.js';
 import type { NewMemory } from './types.js';
 
-export const MEMORY_PROMPT_FORMAT = 'm2';
+export const MEMORY_PROMPT_FORMAT = 'm3';
+
+const SMALL_TALK_WORDS = new Set([
+  '안녕',
+  '안녕하세요',
+  '안녕하십니까',
+  '반가워',
+  '반가워요',
+  '반갑습니다',
+  '네',
+  '예',
+  '응',
+  '어',
+  '음',
+  '아',
+  '오',
+  '하하',
+  '그래',
+  '그래요',
+  '그렇군요',
+  '그렇구나',
+  '맞아',
+  '맞아요',
+  '좋아',
+  '좋아요',
+  '알겠어',
+  '알겠어요',
+  '알겠습니다',
+  '고마워',
+  '고마워요',
+  '고맙습니다',
+  '감사합니다',
+  '그럼',
+  '이만',
+  '가볼게',
+  '가볼게요',
+  '가보겠습니다',
+  '잘',
+  '가',
+  '가요',
+  '가세요',
+  '안녕히',
+  '계세요',
+  '또',
+  '봐',
+  '봐요',
+  '뵐게요',
+  '뵙겠습니다',
+  '다음에',
+  '나중에',
+]);
 
 const timeZone = 'Asia/Seoul';
 const calendarDate = new Intl.DateTimeFormat('en', {
@@ -15,7 +65,6 @@ const calendarDate = new Intl.DateTimeFormat('en', {
   day: 'numeric',
 });
 const shortDate = new Intl.DateTimeFormat('ko', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-const weekday = new Intl.DateTimeFormat('ko', { weekday: 'short', timeZone });
 export const calendarDayMs = 24 * 60 * 60 * 1000;
 
 export function seoulCalendarDay(date: Date): Date {
@@ -56,6 +105,16 @@ export function includesMessage(participant: DialogueParticipant, message: Messa
   );
 }
 
+export function isSmallTalkOnly(messages: readonly Pick<Message, 'content'>[]): boolean {
+  return messages.every(({ content }) => {
+    const words = content
+      .replace(/[\p{P}\p{S}]/gu, ' ')
+      .trim()
+      .split(/\s+/u);
+    return words.every((word) => word === '' || SMALL_TALK_WORDS.has(word));
+  });
+}
+
 export function buildSummaryPrompt(
   speaker: NpcParticipant,
   room: Pick<Room, 'setting'>,
@@ -66,8 +125,6 @@ export function buildSummaryPrompt(
   const names = new Map(
     participants.map((participant) => [participant.id, participantName(participant)]),
   );
-  const last = messages.at(-1);
-  const date = last && new Date(last.created_at);
   return [
     {
       role: 'system',
@@ -79,16 +136,15 @@ export function buildSummaryPrompt(
         '[적는 법]',
         '- 꼭 기억할 일만, 보통 0~3줄. 한 줄에 기억 하나. 형식: 관련 인물 | 내용 (인물이 여럿이면 쉼표로 구분)',
         '- 누가 했는지 이름을 넣어 한 문장으로 쓴다',
-        "- 오늘·내일·모레·어제 같은 말은 '12월 1일'처럼 날짜로 바꿔 적는다",
+        '- 오늘·내일·모레·어제 같은 말은 대화에 나온 그대로 쓴다. 날짜로 바꾸지 않는다',
         '- 대화에 실제로 나온 일만 적는다. 추측하거나 덧붙이지 않는다',
         '- 인사, 맞장구처럼 기억할 것이 없으면 "없음"만 쓴다',
         '',
         '[예시 1]',
-        '[대화 날짜] 6월 10일 (수)',
         '다온: 내일 원고를 가져올게.',
         '유라: 그래, 그때 같이 읽자.',
         '[예시 출력]',
-        '다온, 유라 | 다온은 6월 11일 원고를 가져와 유라와 함께 읽기로 했다.',
+        '다온, 유라 | 다온은 내일 원고를 가져와 유라와 함께 읽기로 했다.',
         '',
         '[예시 2]',
         '가람: 안녕.',
@@ -98,9 +154,6 @@ export function buildSummaryPrompt(
         '',
         `[${name}] ${summary} / 성격: ${personality}`,
         `[상황] ${room.setting}`,
-        ...(date
-          ? [`[대화 날짜] ${formatCalendarDay(seoulCalendarDay(date))} (${weekday.format(date)})`]
-          : []),
         '[대화]',
         ...messages.map(
           ({ participant_id, content }) => `${names.get(participant_id)}: ${content}`,
