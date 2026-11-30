@@ -629,8 +629,8 @@ npm run memory -- forget <id>           # 보관(archived_at)
 #### 구현 순서 (Codex 위임 단위)
 
 1. **D-015-A** 마이그레이션 SQL(`memories`, `memory_progress`, `generations.memory_ids`, `save_memories` RPC, `save_generated_turn`에 `memory_ids` 인자 추가). Claude 리뷰 뒤 **사용자 확인을 받고** IDEA WIKI에 적용한다(D-013-4)
-2. **D-015-B** 순수 로직(`summarize`, `retrieve`, `similarity`) + `EmbeddingProvider` + `MemoryStore` 확장 + `MemoryService` + 프롬프트 v4 + 테스트
-3. **D-015-C** `SupabaseStore` 확장 + CLI + `scripts/memory-eval.ts`. 시험: (1) 요약 — 예시 대화 3개를 EXAONE으로 5회씩 요약해 "대화에 없는 내용"·형식 오류 수를 센다 (2) 회상 — 방 A에서 약속한 일을 방 B에서 물었을 때 기억해 내는지 5회. 결과는 `docs/MODEL_EVAL.md`에 적는다
+2. **D-015-B** 순수 로직(`summarize`, `retrieve`, `similarity`) + `EmbeddingProvider` + `MemoryStore`·`SupabaseStore` 확장 + `MemoryService` + 프롬프트 v4 + 설정 + 테스트 (2026-11-30: `NpcStore`를 바꾸면 `SupabaseStore`도 함께 바꿔야 Supabase 모드가 깨지지 않아 B로 옮김)
+3. **D-015-C** CLI + `scripts/memory-eval.ts`. 시험: (1) 요약 — 예시 대화 3개를 EXAONE으로 5회씩 요약해 "대화에 없는 내용"·형식 오류 수를 센다 (2) 회상 — 방 A에서 약속한 일을 방 B에서 물었을 때 기억해 내는지 5회. 결과는 `docs/MODEL_EVAL.md`에 적는다
 - 사용자 작업: 두 PC에서 `ollama pull bge-m3` (D 드라이브 모델 경로에 받힌다)
 
 #### 구현 메모 (2026-11-30, D-015-A 리뷰)
