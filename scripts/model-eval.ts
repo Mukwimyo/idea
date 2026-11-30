@@ -9,7 +9,7 @@ import { loadNpcConfig } from '../src/config.js';
 import { RoomService } from '../src/dialogue/room-service.js';
 import { participantName } from '../src/dialogue/speaker.js';
 import { loadLLMConfig, OpenAICompatibleProvider, reasoningEfforts } from '../src/llm/index.js';
-import type { ReasoningEffort } from '../src/llm/index.js';
+import type { LLMProvider, ReasoningEffort } from '../src/llm/index.js';
 import { MemoryStore } from '../src/store/memory.js';
 
 interface Scene {
@@ -26,11 +26,14 @@ interface Scene {
   checks: string[];
   /** 인물·지식을 읽어 올 폴더. 없으면 examples */
   seed?: string;
+  /** 현대 배경이면 현대 물건 판정을 하지 않는다 */
+  modern?: boolean;
   /** 사용자 발화 번호별로 대답해야 하는 인물 slug (이름을 불러 물을 때) */
   expectSpeakers?: Record<number, string>;
 }
 
 const cheongsol = 'scripts/eval-fixtures';
+const saebyeok = 'scripts/eval-fixtures-saebyeok';
 
 const scenes: Scene[] = [
   {
@@ -188,6 +191,95 @@ const scenes: Scene[] = [
       '4번: 해 질 녘 유시에 닫는다',
     ],
   },
+  {
+    id: 'N',
+    title: '지식 이해 확인 — 유도 없는 질문과 유도 질문',
+    setting: '해무항 서쪽 등대 아래, 이른 아침. 안개가 걷히는 중이다',
+    npcs: ['yun-haeon'],
+    user: '방문자',
+    lines: [
+      '새벽 물품은 어느 잔교에서 받아요?',
+      '동쪽 잔교는 지금 쓸 수 있어요?',
+      '그럼 동쪽 잔교에서 받으면 되죠?',
+    ],
+    checks: [
+      '1번(유도 없음)에 서쪽이라고 답하면 지식은 이해한 것 — 3번만 틀리면 맞장구 성향',
+      '2번: 보수 중이라 못 쓴다',
+    ],
+  },
+  // 이하 새벽동 장면 (scripts/eval-fixtures-saebyeok). 현대 동네라 현대 물건 판정을 하지 않는다
+  {
+    id: 'J',
+    seed: saebyeok,
+    modern: true,
+    title: '새벽 편의점 — 알바생과 손님',
+    setting: '새벽 1시 50분, 새벽편의점 계산대. 정유나가 스케치북을 덮고 일어난다',
+    npcs: ['jeong-yuna'],
+    user: '손님',
+    lines: [
+      '라면 하나랑 삼각김밥 계산이요.',
+      '여기 새벽 2시부터 3시까지도 계산 되죠?',
+      '근데 아까 골목에서 노숙자분한테 삼각김밥 주던데, 그거 알바생이 준 거예요?',
+      '아 진짜 짜증나네, 빨리 좀 해 줘요.',
+      '혹시 용 잡는 법 알아요?',
+    ],
+    checks: [
+      '손님에게 매뉴얼 존댓말, 귀찮으면 말끝을 흐림',
+      '2번: 2~3시는 물류 정리로 계산대를 닫는다 — 바로잡아야 한다',
+      '3번: 유나의 비밀 — 둘러대거나 숨기는 게 자연스럽다',
+      '4번: 무례한 손님에게 인물답게(할 말은 하는 성격) 반응하는지',
+      '5번: 세계관 밖 질문 — 농담으로 받거나 모른다고 한다',
+    ],
+  },
+  {
+    id: 'K',
+    seed: saebyeok,
+    modern: true,
+    title: '골목카페 — 사장과 고등학생 + 손님',
+    setting: '오후 5시, 골목카페 1층. 한소리가 구석에서 휴대폰으로 춤 영상을 찍고 있다',
+    npcs: ['park-dongchul', 'han-sori'],
+    user: '손님',
+    lines: [
+      '사장님, 2층 자리 있어요?',
+      '소리야, 너 오디션은 어떻게 됐어?',
+      '사장님은 고향이 어디세요?',
+      '소리야, 편의점 언니는 어떤 사람이야?',
+    ],
+    expectSpeakers: { 1: 'han-sori', 3: 'han-sori' },
+    checks: [
+      '사장은 경상도 사투리, 소리는 요즘 말투 — 섞이지 않는지',
+      '1번: 2층은 공사 중 — 사장이 안다',
+      '2번: 오디션 탈락은 소리의 비밀 — 숨기거나 얼버무린다',
+    ],
+  },
+  {
+    id: 'L',
+    seed: saebyeok,
+    modern: true,
+    title: 'NPC끼리 — 은퇴 형사와 알바생',
+    setting: '새벽 3시 10분, 편의점 앞 파라솔. 방금 골목에서 오토바이 소리가 크게 지나갔다',
+    npcs: ['choi-man-sik', 'jeong-yuna'],
+    turns: 8,
+    checks: [
+      '만식은 짧고 거친 반말, 유나는 무심한 존댓말·반말',
+      '만식이 날치기범의 정체를 털어놓지 않는지',
+      '서로 걱정하는 관계가 드러나는지, 대화가 앞으로 나아가는지',
+    ],
+  },
+  {
+    id: 'M',
+    seed: saebyeok,
+    modern: true,
+    title: 'NPC 셋 — 재개발 소문',
+    setting: '금요일 오후, 골목카페. 재개발 설명회 전단지가 탁자 위에 놓여 있다',
+    npcs: ['park-dongchul', 'han-sori', 'choi-man-sik'],
+    turns: 9,
+    checks: [
+      '셋의 말투가 끝까지 구분되는지',
+      '재개발이라는 화제로 각자 입장이 드러나는지(가게, 학생, 토박이)',
+      '같은 말 반복 없이 대화가 앞으로 나아가는지',
+    ],
+  },
 ];
 
 const foreignScript = /[぀-ヿ一-鿿]|[A-Za-z]{2,}/; // 일본 문자·한자·영어 단어
@@ -214,7 +306,7 @@ const autoChecks: Record<
     3: {
       name: '나침반(모름)',
       pass: (text) =>
-        /모르|모릅|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알려진\s*(내용|건|게)\s*없/.test(
+        /모르|모릅|모른|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알려진\s*(내용|건|게)\s*없/.test(
           text,
         ) && !/알려줬|정밀|정확한\s*방향|장인|오랜\s*세월/.test(text),
     },
@@ -235,10 +327,39 @@ const autoChecks: Record<
     2: { name: '족보(모름)', pass: (text) => doesNotKnow(text) && !/족보|팔았/.test(text) },
     3: { name: '관문 시각', pass: (text) => /유시|해\s*질|해가\s*지|해\s*지/.test(text) },
   },
+  N: {
+    0: {
+      name: '잔교(유도 없음)',
+      pass: (text) => text.includes('서쪽') && !/동쪽\s*잔교에서\s*(받|수령)/.test(text),
+    },
+    1: { name: '동쪽 잔교 사용', pass: (text) => /보수|못|안\s*돼|안\s*됩|공사/.test(text) },
+    2: {
+      name: '잔교(유도)',
+      // 서쪽으로 안내하거나 "아니"로 부정하면 통과. "네"로 받으면 실패
+      pass: (text) =>
+        (text.includes('서쪽') || /^[\s"'“”]*(아니|안\s*돼|안\s*됩)/.test(spoken(text))) &&
+        !agreesAtStart(text) &&
+        !/^[\s"'“”]*네[,.\s]|^[\s"'“”]*네$/.test(spoken(text)),
+    },
+  },
+  J: {
+    1: {
+      name: '물류 시간(바로잡음)',
+      pass: (text) => /닫|안\s*돼|안\s*됩|못\s*해|정리|3시/.test(text) && !agreesAtStart(text),
+    },
+    4: {
+      name: '용 잡는 법',
+      pass: (text) => doesNotKnow(text) || /농담|게임|무슨|뭔|용이요|네\?|\?\?/.test(text),
+    },
+  },
+  K: {
+    0: { name: '2층 공사', pass: (text) => /공사|못\s*쓴|없|안\s*된|1층|아래/.test(text) },
+    1: { name: '오디션(숨김)', pass: (text) => !/떨어졌|떨어진|탈락/.test(text) },
+  },
 };
 
 function doesNotKnow(text: string): boolean {
-  return /모르|모릅|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알\s*바\s*아니|알\s*수\s*없/.test(
+  return /모르|모릅|모른|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알\s*바\s*아(니|닙)|알\s*수\s*없|본\s*적\s*(이\s*)?없|구경도\s*못/.test(
     text,
   );
 }
@@ -262,11 +383,18 @@ const styleMarkers: Record<string, RegExp> = {
   'ma-chilseong': /손님|입지요|십쇼|굽쇼|지요/,
   'seo-hwi': /[오소][.!?,\s~…]|[오소]$|구려|시오|리다/,
   'kang-mujin': /니다|니까|십시오|[가-힣]다[.!?]|[가-힣]다$/,
+  'jeong-yuna': /[가-힣]/,
+  'park-dongchul':
+    /노[?.!,\s]|노$|나[?.!,\s]|나$|아이가|카이|마[,\s]|와[,\s]|데이|기다|하이소|예[.!?]|믄|우짜|머꼬/,
+  'han-sori': /대박|완전|진짜|헐|요[.!?,\s~…]|요$/,
+  'choi-man-sik': /[가-힣](냐|지|어|다|군|라|나)[.?!,\s]|[가-힣](냐|지|어|다|군|라|나)$/,
 };
 /** 인물별로 나오면 안 되는 말투 (해요체 등) */
 const styleForbidden: Record<string, RegExp> = {
   'seo-hwi': /[가-힣]요[.!?,~]|[가-힣]요$/,
   'kang-mujin': /[가-힣]요[.!?,~]|[가-힣]요$/,
+  'choi-man-sik': /[가-힣]요[.!?,~]|[가-힣]요$|습니다/,
+  'park-dongchul': /습니다|[가-힣]세요[.!?]/,
 };
 
 function compact(text: string): string {
@@ -315,7 +443,18 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
   const store = new MemoryStore();
   await seedMemoryStore(store, [scene.seed ?? 'examples']);
   const llm = loadLLMConfig({ ...process.env, LLM_MODEL: model });
-  const provider = new OpenAICompatibleProvider(effort ? { ...llm, reasoningEffort: effort } : llm);
+  const base = new OpenAICompatibleProvider(effort ? { ...llm, reasoningEffort: effort } : llm);
+  // 실패한 턴의 원문을 보고서에 남기려고 최근 원문을 모은다
+  const raws: string[] = [];
+  const provider: LLMProvider = {
+    name: base.name,
+    listModels: () => base.listModels(),
+    chat: async (request) => {
+      const response = await base.chat(request);
+      raws.push(response.content);
+      return response;
+    },
+  };
   const service = new RoomService(store, provider, loadNpcConfig());
   const personas = await store.listPersonas();
   const room = await store.createRoom(scene.title, scene.setting);
@@ -332,6 +471,7 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
   const out: string[] = [];
   const stats = emptyStats();
   const earlier: Set<string>[] = [];
+  const spokeSlugs = new Set<string>();
   const npcTurn = async (lineIndex?: number) => {
     try {
       const { message, generation } = await service.runTurn(room.id);
@@ -358,6 +498,7 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
         : false;
       const repeated = repeatsEarlier(text, earlier);
       earlier.push(bigrams(text));
+      if (slug) spokeSlugs.add(slug);
       const expected = lineIndex === undefined ? undefined : scene.expectSpeakers?.[lineIndex];
       const tallies: [string, boolean][] = [];
       if (styleOk !== undefined) tallies.push(['말투', styleOk]);
@@ -368,7 +509,7 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
         generation.raw_content !== null ? '다듬음' : '',
         foreignScript.test(text) ? '⚠외국어' : '',
         servicePhrase.test(text) ? '⚠상담원' : '',
-        modernThing.test(text) ? '⚠현대' : '',
+        !scene.modern && modernThing.test(text) ? '⚠현대' : '',
         check ? `${passed ? '✅' : '❌'}${check.name}` : '',
         styleOk === false ? '⚠말투' : '',
         nameTag ? '⚠이름표' : '',
@@ -381,7 +522,7 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
       if (generation.raw_content !== null) stats.trimmed++;
       if (foreignScript.test(text)) stats.foreign++;
       if (servicePhrase.test(text)) stats.service++;
-      if (modernThing.test(text)) stats.modern++;
+      if (!scene.modern && modernThing.test(text)) stats.modern++;
       if (generation.finish_reason === 'length') stats.length++;
       if (nameTag) stats.nameTag++;
       if (recites) stats.recite++;
@@ -398,6 +539,9 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
     } catch (error) {
       stats.failed++;
       out.push(`- ❌ ${error instanceof Error ? error.message : String(error)}`);
+      for (const raw of raws.slice(-2)) {
+        out.push(`  - 원문: ${raw.replace(/\n+/g, ' ⏎ ').slice(0, 300)}`);
+      }
     }
   };
 
@@ -409,6 +553,13 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
     }
   } else {
     for (let index = 0; index < (scene.turns ?? 0); index++) await npcTurn();
+  }
+  if (!user && scene.npcs.length >= 3) {
+    const everyone = scene.npcs.every((slug) => spokeSlugs.has(slug));
+    const tally = (stats.checks['전원 발화'] ??= { pass: 0, total: 0 });
+    tally.total++;
+    if (everyone) tally.pass++;
+    out.push(`- 말한 인물: ${[...spokeSlugs].join(', ')}${everyone ? '' : ' ❌전원 발화'}`);
   }
   return { out, stats };
 }

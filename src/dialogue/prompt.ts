@@ -29,7 +29,14 @@ export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
   memoryIds: string[];
-  prompt_format: 'v8';
+  prompt_format: 'v9';
+}
+
+/** 프롬프트용 지식 줄. 비공개 지식은 말하는 인물만 받으므로 비밀 표시를 붙인다 */
+function formatPromptKnowledge(item: KnowledgeItem): string {
+  return item.visibility === 'private'
+    ? `- ${item.title} (나만 아는 비밀): ${item.content}`
+    : formatKnowledgeItem(item);
 }
 
 function buildSystemMessage(input: PromptInput): ChatMessage {
@@ -62,7 +69,9 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
       ...profile.exampleLines.map((line) => `- ${line}`),
     );
   }
-  if (knowledge.length) lines.push(`[아는 것] ${knowledge.map(formatKnowledgeItem).join('\n')}`);
+  if (knowledge.length) {
+    lines.push(`[아는 것] ${knowledge.map(formatPromptKnowledge).join('\n')}`);
+  }
   if (input.memory?.items.length) {
     const { items, now } = input.memory;
     lines.push(
@@ -81,12 +90,12 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
     '- 한국어로만 말한다. [말투]를 지키고, 상대에 따라 정해져 있으면 그대로 따른다. 다른 사람의 말투·사투리를 따라 하지 않는다',
     '- 상담원처럼 끝인사나 도움 제안("더 궁금한 점 있으신가요?" 등)을 하지 않는다',
     '- [지금 상황]에 없는 시대의 물건이나 기관(인터넷, 웹사이트, 앱 등)을 꺼내지 않는다',
-    '- 상대의 말이 [아는 것]과 다르면 "네"로 받지 말고 바로잡는다. 모르는 일을 상대가 단정해도 맞다고 하지 않는다',
+    '- 상대의 말이 [아는 것]과 다르면 동의하지 말고 바로잡는다. 모르는 일을 상대가 단정해도 동의하지 않는다',
     '- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다',
     '- 이미 나온 사실이나 같은 표현을 되풀이하지 않는다. 한 번 말할 때마다 대화를 한 걸음 앞으로 진행한다',
     '- [아는 것]은 대화에 필요할 때만 꺼낸다',
-    '- [아는 것]과 설정에 없는 일은 모른다. 특히 다른 사람의 물건·사정·비밀은 지어내지 말고, 자기 말투로 모른다고 한다',
-    '- 자기만 아는 비밀은 함부로 털어놓지 않는다. 성격대로 숨기거나 둘러댄다',
+    '- [아는 것]과 설정에 없는 일은 모른다. 특히 다른 사람의 물건·사정·비밀은 지어내지 않는다',
+    '- (나만 아는 비밀)은 상대가 물어도 털어놓지 않는다. 성격대로 숨기거나 둘러댄다',
   );
   return { role: 'system', content: lines.join('\n') };
 }
@@ -155,6 +164,6 @@ export function buildPrompt(
     messages: [buildSystemMessage(memory ? { ...input, memory } : input), ...history.dialogue],
     historyMessageIds: history.historyMessageIds,
     memoryIds: memory?.items.flatMap(({ source, id }) => (source === 'memory' ? [id] : [])) ?? [],
-    prompt_format: 'v8',
+    prompt_format: 'v9',
   };
 }

@@ -43,6 +43,8 @@ export function chooseSpeaker(
   }
 
   const lastPersonaId = lastMessage && personaIds.get(lastMessage.participant_id);
+  // 호명은 대사에서만 찾는다. 행동 묘사(*...*, (...)) 속 이름은 부른 것이 아니다 (D-017)
+  const spokenText = lastMessage?.content.replace(/\*[^*\n]*\*|\([^)\n]*\)/g, ' ') ?? '';
   let mentioned: NpcParticipant | undefined;
   let firstMention = Infinity;
   let oldest: NpcParticipant | undefined;
@@ -50,7 +52,7 @@ export function chooseSpeaker(
     if (npc.persona_id === lastPersonaId) continue;
     const { profile } = npc.persona.version;
     for (const name of [profile.name, ...(profile.aliases ?? [])]) {
-      const position = lastMessage?.content.indexOf(name) ?? -1;
+      const position = spokenText.indexOf(name);
       if (name && position >= 0 && position < firstMention) {
         mentioned = npc;
         firstMention = position;
@@ -63,5 +65,19 @@ export function chooseSpeaker(
       oldest = npc;
     }
   }
+  // 사용자가 이름을 부르면 그 사람이 답한다. NPC끼리 서로 이름을 부르며 둘만 말하는 것을 막기 위해,
+  // 그 밖에는 NPC 수 + 1개 발화가 지나도록 말하지 못한 인물을 호명보다 먼저 고른다 (D-017)
+  if (mentioned && lastPersonaId === null) return mentioned;
+  if (oldest && isStarving(oldest, lastSpoken, history, npcs.length + 1)) return oldest;
   return mentioned ?? oldest ?? npcs[0];
+}
+
+function isStarving(
+  npc: NpcParticipant,
+  lastSpoken: ReadonlyMap<string, MessageId>,
+  history: readonly Message[],
+  limit: number,
+): boolean {
+  const last = lastSpoken.get(npc.persona_id);
+  return history.filter(({ id }) => last === undefined || id > last).length >= limit;
 }
