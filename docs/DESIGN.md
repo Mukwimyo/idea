@@ -51,6 +51,14 @@
 - 설정 예시는 `.env.example`에 두고, 쓰는 모델 이름은 설정 파일에 고정한다
 - Node 버전은 `.nvmrc` 또는 `package.json`의 `engines`로 고정한다
 
+### D-011 개발 도구 구성 — 확정 (2026-11-30, 초기 구성 요청에 따라 기본값으로 정함)
+
+- Node 24 (`.nvmrc`, `engines: >=24`), ESM(`"type": "module"`)
+- TypeScript strict. 개발 실행은 `tsx`, 배포 빌드는 `tsc`로 `dist/`에 출력
+- 테스트 Vitest, 린트 ESLint(typescript-eslint), 포맷 Prettier
+- 단일 패키지로 시작한다. 관리자 GUI(D-008)를 만들 때 workspace로 나눌지 정한다
+- LLM 접속 설정은 `.env`(`LLM_BASE_URL`, `LLM_API_KEY`)에 둔다. 모델 이름은 D-002 비교 후 설정 파일에 고정한다
+
 ## 요구사항 (2026-11-30 사용자 정리)
 
 사용자가 직접 정리한 요구사항이다.
