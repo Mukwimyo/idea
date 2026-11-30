@@ -24,6 +24,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     }
 
     const { temperature, maxTokens } = request;
+    const reasoningEffort = request.reasoningEffort ?? this.#config.reasoningEffort;
     const stop = request.stop?.slice();
     const model = request.model ?? this.#config.model;
     const startedAt = this.#now();
@@ -38,6 +39,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
           ...(temperature !== undefined ? { temperature } : {}),
           ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
           ...(stop !== undefined ? { stop } : {}),
+          ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
         }),
       },
       request.timeoutMs ?? this.#config.timeoutMs,
@@ -66,6 +68,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
         ...(temperature !== undefined ? { temperature } : {}),
         ...(maxTokens !== undefined ? { maxTokens } : {}),
         ...(stop !== undefined ? { stop } : {}),
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
       },
       ...(isObject(usage) &&
       typeof usage.prompt_tokens === 'number' &&
