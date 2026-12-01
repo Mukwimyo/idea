@@ -187,6 +187,19 @@ describe('buildPrompt', () => {
     expect(afterUser?.content).toBe('모라: 안녕.\n떠난 사람: 갈게.\n손님: 출발할까?');
   });
 
+  it('사실 짚기 문구는 다른 사람의 말 뒤에만 붙이고 v10f로 표시한다 (D-018-C)', () => {
+    const [first, second, third, fourth] = input.history;
+    if (!first || !second || !third || !fourth) throw new Error('테스트 발화가 없습니다.');
+    const factCue = '(속으로 떠올린다: 관문은 닫혔다.)';
+    const afterUser = buildPrompt({ ...input, factCue, history: [first, second, third, fourth] });
+    expect(afterUser.prompt_format).toBe('v10f');
+    expect(afterUser.messages.at(-1)?.content).toBe(
+      `모라: 안녕.\n떠난 사람: 갈게.\n손님: 출발할까?\n${factCue}`,
+    );
+    const afterSelf = buildPrompt({ ...input, factCue }).messages.at(-1);
+    expect(afterSelf?.content).not.toContain(factCue);
+  });
+
   it('자리에 없는 아는 사람을 [아는 사람]으로 넣는다', () => {
     const system = buildPrompt({
       ...input,

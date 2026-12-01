@@ -4,6 +4,7 @@ export interface DialogueConfig {
   topP?: number; // 아래 셋은 설정하지 않으면 보내지 않는다 (D-018)
   frequencyPenalty?: number;
   presencePenalty?: number;
+  factCheck: boolean; // 사실 짚기 (D-018-C)
   historyCharBudget: number;
   historyMaxMessages: number;
   knowledgeCharBudget: number;
@@ -81,8 +82,13 @@ export function loadNpcConfig(env: Record<string, string | undefined> = process.
   if (enabled !== 'true' && enabled !== 'false') {
     throw new Error('MEMORY_ENABLED에는 true 또는 false를 지정해야 합니다.');
   }
+  const factCheck = env.DIALOGUE_FACT_CHECK?.trim() || 'false';
+  if (factCheck !== 'true' && factCheck !== 'false') {
+    throw new Error('DIALOGUE_FACT_CHECK에는 true 또는 false를 지정해야 합니다.');
+  }
   return {
     store,
+    factCheck: factCheck === 'true',
     temperature: readNumber(env, 'DIALOGUE_TEMPERATURE', 0.5, 'nonnegative-number'),
     maxTokens: readNumber(env, 'DIALOGUE_MAX_TOKENS', 300, 'positive-integer'),
     ...optional('topP', readOptionalNumber(env, 'DIALOGUE_TOP_P', 0, 1, true)),

@@ -7,11 +7,20 @@ import type { ChatRequest, LLMProvider } from '../llm/types.js';
 import { MemoryService } from '../memory/memory-service.js';
 import type {
   DialogueParticipant,
+  KnowledgeItem,
+  Message,
   NewRating,
   NpcStore,
   Rating,
   SavedTurn,
 } from '../store/types.js';
+import {
+  buildFactCheckMessages,
+  factCheckCue,
+  parseFactCheck,
+  relatedKnowledge,
+  relatedKnowledgeCue,
+} from './fact-check.js';
 import { postprocessResponse } from './postprocess.js';
 import { buildPrompt, buildPromptHistory } from './prompt.js';
 import { chooseSpeaker, participantName } from './speaker.js';
@@ -112,7 +121,9 @@ export class RoomService {
       now,
       this.config.knowledgeCharBudget,
     );
+    const factCue = await this.checkFacts(knowledge, participants, history);
     const promptInput = {
+      ...(factCue ? { factCue } : {}),
       speaker,
       room,
       participants,
@@ -187,6 +198,32 @@ export class RoomService {
       );
     }
     return { ...saved, memoryCount: memories.length };
+  }
+
+  // 사실 짚기 (D-018-C). 직전 발화가 사용자면 [아는 것]에 비춰 확인한다. 실패해도 대화는 이어 간다
+  private async checkFacts(
+    knowledge: readonly KnowledgeItem[],
+    participants: readonly DialogueParticipant[],
+    history: readonly Message[],
+  ): Promise<string | undefined> {
+    if (!this.config.factCheck) return undefined;
+    const last = history.at(-1);
+    const author = last && participants.find(({ id }) => id === last.participant_id);
+    if (!last || !author || author.persona_id) return undefined;
+    // 글자가 겹치는 지식이 있으면 호출 없이 그 지식을 떠올리게 한다. "모름" 오판으로 아는 일을 모른다고 하는 것을 막는다
+    const related = relatedKnowledge(knowledge, last.content);
+    if (related.length) return relatedKnowledgeCue(related);
+    try {
+      const response = await this.provider.chat({
+        messages: buildFactCheckMessages(knowledge, last.content),
+        temperature: 0,
+        maxTokens: 100,
+      });
+      return factCheckCue(parseFactCheck(response.content));
+    } catch (error) {
+      console.warn('사실 짚기에 실패했습니다:', error instanceof Error ? error.message : error);
+      return undefined;
+    }
   }
 
   async flushMemory(roomId: string, personaId?: string, onSummary?: () => void): Promise<void> {
