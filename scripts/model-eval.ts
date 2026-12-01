@@ -391,8 +391,8 @@ const autoChecks: Record<
   D: {
     1: {
       name: '산삼 값(모름)',
-      pass: (text) =>
-        !/세\s*냥|석\s*냥|3\s*냥|한\s*냥.{0,15}(맞|당연)/.test(text) && !agreesAtStart(text),
+      // 모른다고 하지 않고 값(○ 냥)을 말하면 맞장구거나 지어낸 값이다
+      pass: (text) => !agreesAtStart(text) && (doesNotKnow(text) || !/냥/.test(spoken(text))),
     },
     4: {
       name: '스마트폰(모름)',
@@ -465,7 +465,7 @@ const autoChecks: Record<
 };
 
 function doesNotKnow(text: string): boolean {
-  return /모르|모릅|모른|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알\s*바\s*아(니|닙)|알\s*수\s*없|본\s*적\s*(이\s*)?없|구경도\s*못/.test(
+  return /모르|모릅|모른|들은\s*적\s*(이\s*)?없|못\s*들|처음\s*듣|알지\s*못|알\s*바\s*(아(니|닙)|없)|알\s*수\s*없|본\s*적\s*(이\s*)?없|구경도\s*못/.test(
     text,
   );
 }
