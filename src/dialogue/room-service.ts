@@ -138,6 +138,13 @@ export class RoomService {
       messages: prompt.messages,
       temperature: this.config.temperature,
       maxTokens: this.config.maxTokens,
+      ...(this.config.topP !== undefined ? { topP: this.config.topP } : {}),
+      ...(this.config.frequencyPenalty !== undefined
+        ? { frequencyPenalty: this.config.frequencyPenalty }
+        : {}),
+      ...(this.config.presencePenalty !== undefined
+        ? { presencePenalty: this.config.presencePenalty }
+        : {}),
     };
     const names = participantNames(speaker);
     const others = participants.filter(({ id }) => id !== speaker.id).flatMap(participantNames);

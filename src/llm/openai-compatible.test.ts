@@ -46,6 +46,9 @@ describe('OpenAICompatibleProvider.chat', () => {
       temperature: 0,
       maxTokens: 30,
       stop: ['끝'],
+      topP: 0.9,
+      frequencyPenalty: 0.4,
+      presencePenalty: -0.5,
     });
 
     expect(provider.name).toBe('openai-compatible');
@@ -62,13 +65,24 @@ describe('OpenAICompatibleProvider.chat', () => {
       stream: false,
       temperature: 0,
       max_tokens: 30,
+      top_p: 0.9,
+      frequency_penalty: 0.4,
+      presence_penalty: -0.5,
       stop: ['끝'],
     });
     expect(result).toStrictEqual({
       content: '반갑습니다',
       model: 'served-model',
       finishReason: 'length',
-      options: { model: 'requested-model', temperature: 0, maxTokens: 30, stop: ['끝'] },
+      options: {
+        model: 'requested-model',
+        temperature: 0,
+        maxTokens: 30,
+        topP: 0.9,
+        frequencyPenalty: 0.4,
+        presencePenalty: -0.5,
+        stop: ['끝'],
+      },
       usage: { promptTokens: 12, completionTokens: 0 },
       latencyMs: 22,
     });

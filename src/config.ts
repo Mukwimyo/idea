@@ -1,6 +1,9 @@
 export interface DialogueConfig {
   temperature: number;
   maxTokens: number;
+  topP?: number; // 아래 셋은 설정하지 않으면 보내지 않는다 (D-018)
+  frequencyPenalty?: number;
+  presencePenalty?: number;
   historyCharBudget: number;
   historyMaxMessages: number;
   knowledgeCharBudget: number;
@@ -46,6 +49,29 @@ function readNumber(
   throw new Error(`${key}에 ${description}를 입력해야 합니다.`);
 }
 
+// 설정하지 않았거나 비어 있으면 undefined. 값이 있으면 [min, max] 범위여야 한다(minExclusive면 min 제외)
+function readOptionalNumber(
+  env: Record<string, string | undefined>,
+  key: string,
+  min: number,
+  max: number,
+  minExclusive = false,
+): number | undefined {
+  const raw = env[key]?.trim();
+  if (!raw) return undefined;
+  const value = Number(raw);
+  if (Number.isFinite(value) && (minExclusive ? value > min : value >= min) && value <= max) {
+    return value;
+  }
+  throw new Error(
+    `${key}에 ${min} ${minExclusive ? '초과' : '이상'} ${max} 이하의 수를 입력해야 합니다.`,
+  );
+}
+
+function optional<K extends string>(key: K, value: number | undefined): Partial<Record<K, number>> {
+  return value === undefined ? {} : ({ [key]: value } as Record<K, number>);
+}
+
 export function loadNpcConfig(env: Record<string, string | undefined> = process.env): NpcConfig {
   const store = env.NPC_STORE ?? 'supabase';
   if (store !== 'supabase' && store !== 'memory') {
@@ -59,6 +85,9 @@ export function loadNpcConfig(env: Record<string, string | undefined> = process.
     store,
     temperature: readNumber(env, 'DIALOGUE_TEMPERATURE', 0.5, 'nonnegative-number'),
     maxTokens: readNumber(env, 'DIALOGUE_MAX_TOKENS', 300, 'positive-integer'),
+    ...optional('topP', readOptionalNumber(env, 'DIALOGUE_TOP_P', 0, 1, true)),
+    ...optional('frequencyPenalty', readOptionalNumber(env, 'DIALOGUE_FREQUENCY_PENALTY', -2, 2)),
+    ...optional('presencePenalty', readOptionalNumber(env, 'DIALOGUE_PRESENCE_PENALTY', -2, 2)),
     historyCharBudget: readNumber(env, 'DIALOGUE_HISTORY_CHARS', 4000, 'nonnegative-integer'),
     historyMaxMessages: readNumber(env, 'DIALOGUE_HISTORY_MESSAGES', 30, 'nonnegative-integer'),
     knowledgeCharBudget: readNumber(env, 'DIALOGUE_KNOWLEDGE_CHARS', 1500, 'nonnegative-integer'),
