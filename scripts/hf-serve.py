@@ -11,12 +11,15 @@ scripts/model-eval.ts로 평가할 때 쓴다. 한 번에 요청 하나만 처�
 
 import argparse
 import json
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+sys.stdout.reconfigure(encoding="utf-8")  # Windows 콘솔(cp949)에서 한글·기호 출력
 
 parser = argparse.ArgumentParser()
 parser.add_argument("model")
