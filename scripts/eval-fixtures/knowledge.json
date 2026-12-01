@@ -1,0 +1,60 @@
+[
+  {
+    "title": "청솔골 장날",
+    "content": "청솔골 장날은 닷새마다 서고, 다음 장날은 내일이다.",
+    "kind": "fact",
+    "visibility": "public",
+    "scope": []
+  },
+  {
+    "title": "북쪽 고개 늑대",
+    "content": "북쪽 고개에 늑대 무리가 나타나, 해가 진 뒤에는 고개 길을 막는다.",
+    "kind": "event",
+    "visibility": "region",
+    "scope": ["청솔골"],
+    "starts_at": "2026-11-01T00:00:00+09:00",
+    "ends_at": "2027-02-28T00:00:00+09:00"
+  },
+  {
+    "title": "올겨울 산삼 값",
+    "content": "올겨울 산삼 값은 한 뿌리에 은자 세 냥이다.",
+    "kind": "fact",
+    "visibility": "affiliation",
+    "scope": ["약초꾼"]
+  },
+  {
+    "title": "보부상단 출발",
+    "content": "보부상단은 다음 달 초에 남쪽 큰 고을로 떠난다.",
+    "kind": "fact",
+    "visibility": "affiliation",
+    "scope": ["보부상단"]
+  },
+  {
+    "title": "관문 닫는 시각",
+    "content": "북쪽 관문은 해 질 녘 유시에 닫고, 통행패 없는 사람은 들이지 않는다.",
+    "kind": "fact",
+    "visibility": "affiliation",
+    "scope": ["관문경비대"]
+  },
+  {
+    "title": "칠성의 은수저",
+    "content": "칠성의 짐 속 은수저 한 벌은 고개 너머에서 몰래 사들인 장물이다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["ma-chilseong"]
+  },
+  {
+    "title": "서휘의 족보",
+    "content": "서휘는 빚을 갚으려고 집안 족보를 몰래 팔았다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["seo-hwi"]
+  },
+  {
+    "title": "복례의 약초 장부",
+    "content": "복례는 약초 장부에 독초가 나는 자리를 붉은 점으로 따로 표시해 둔다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["oh-bokrye"]
+  }
+]

@@ -31,6 +31,37 @@ function normalizeActions(text: string): string {
   return parts.join('*').replace(/[ \t]{2,}/g, ' ');
 }
 
+/** 맨 앞의 괄호 행동 묘사 "(고개를 끄덕이며) 대사"를 *별표*로 맞춘다 (프롬프트가 *별표*를 쓰라고 한다) */
+function leadingParensToActions(text: string): string {
+  return text
+    .replace(
+      /^[(（]([^()（）\n]{1,40})[)）][^\S\r\n]*/,
+      (_match, action: string) => `*${action.trim()}* `,
+    )
+    .trimEnd();
+}
+
+/**
+ * 자기 이름으로 시작하는 3인칭 해설 + 따옴표 대사("복례가 혀를 찬다. "그게 뭐여."")를
+ * *해설* 대사 형식으로 바꾼다. 별표가 이미 있거나 따옴표 대사가 없으면 그대로 둔다 (D-017)
+ */
+function narrationToActions(text: string, speaker: string): string {
+  if (!speaker || text.includes('*')) return text;
+  if (!new RegExp(`^(?:${speaker})(?:[이가은는도의]|,|\\s)`).test(text)) return text;
+  const parts = text.split(/["“”]/);
+  if (parts.length < 3 || parts.length % 2 === 0) return text;
+  // 닫는 따옴표 바로 뒤에 글자가 붙으면("좋아"라고) 대사가 아니라 인용이다
+  if (parts.some((part, index) => index % 2 === 0 && index > 0 && /^\S/.test(part))) return text;
+  return parts
+    .map((part, index) => {
+      const trimmed = part.trim();
+      if (!trimmed) return '';
+      return index % 2 === 0 ? `*${trimmed}*` : trimmed;
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** 상담원식 끝인사·도움 제안 문장 */
 const serviceClosing =
   /도움이?\s*(더\s*)?필요하(신가요|시면|세요)|궁금한\s*(점|것)이?\s*(있으|더|생기)|다른\s*질문|추가로\s*(궁금|필요|도움)/;
@@ -67,20 +98,53 @@ export function postprocessResponse(
 ): string {
   const speaker = namePattern(speakerNames);
   const others = namePattern(otherNames.filter((name) => !speakerNames.includes(name)));
-  const response = speaker
-    ? raw.replace(
+  // 다른 사람(주로 사용자) 대사부터 이어 쓴 응답("이웃: …\n오복례: …")은 자기 이름표 줄부터 쓴다 (D-017)
+  const label = (names: string) => `^[^\\S\\r\\n]*(?:\\*\\*)?(?:${names})(?:\\*\\*)?[^\\S\\r\\n]*:`;
+  const ownLine =
+    speaker && others && new RegExp(label(others)).test(raw.trimStart())
+      ? new RegExp(label(speaker), 'm').exec(raw)
+      : null;
+  const body = ownLine ? raw.slice(ownLine.index) : raw;
+  // 이름표는 맨 앞이나, 맨 앞 행동 묘사(*...*, (...)) 바로 뒤에 붙는다. 행동 묘사는 남긴다
+  const leading = speaker
+    ? body.replace(
         new RegExp(
-          `^\\s*(?:\\[(?:${speaker})\\](?:[^\\S\\r\\n]*:)?|(?:\\*\\*(?:${speaker})\\*\\*|(?:${speaker}))[^\\S\\r\\n]*:)`,
+          `^(\\s*(?:(?:\\*[^*\\n]*\\*|\\([^)\\n]*\\))[^\\S\\r\\n]*)*)(?:\\[(?:${speaker})\\](?:[^\\S\\r\\n]*:)?|(?:\\*\\*(?:${speaker})\\*\\*|(?:${speaker}))[^\\S\\r\\n]*:)[^\\S\\r\\n]*`,
         ),
-        '',
+        '$1',
       )
-    : raw;
-  const cutoff = others
-    ? response.search(
-        new RegExp(`^[^\\S\\r\\n]*(?:\\*\\*)?(?:${others})(?:\\*\\*)?[^\\S\\r\\n]*:`, 'm'),
+    : body;
+  // 한 줄 안에서 대본처럼 이어 쓴 이름표: 문장 끝(.!?~…)이나 행동 묘사·괄호·따옴표 뒤에 오는 "이름:" (D-017)
+  const boundary = `[.!?~…*)"”'’][^\\S\\r\\n]+`;
+  const response = speaker
+    ? leading.replace(
+        new RegExp(
+          `(${boundary})(?:\\*\\*)?(?:${speaker})(?:\\*\\*)?[^\\S\\r\\n]*:[^\\S\\r\\n]*`,
+          'g',
+        ),
+        '$1',
       )
-    : -1;
+    : leading;
+  const inline = others
+    ? new RegExp(`${boundary}(?:\\*\\*)?(?:${others})(?:\\*\\*)?[^\\S\\r\\n]*:`).exec(response)
+    : null;
+  const cutoffs = [
+    others
+      ? response.search(
+          new RegExp(`^[^\\S\\r\\n]*(?:\\*\\*)?(?:${others})(?:\\*\\*)?[^\\S\\r\\n]*:`, 'm'),
+        )
+      : -1,
+    inline ? inline.index + 1 : -1,
+  ].filter((index) => index >= 0);
+  const cutoff = cutoffs.length ? Math.min(...cutoffs) : -1;
   return stripServiceClosing(
-    normalizeActions(unwrapQuotes((cutoff < 0 ? response : response.slice(0, cutoff)).trim())),
+    normalizeActions(
+      leadingParensToActions(
+        narrationToActions(
+          unwrapQuotes((cutoff < 0 ? response : response.slice(0, cutoff)).trim()),
+          speaker,
+        ),
+      ),
+    ),
   );
 }

@@ -15,6 +15,7 @@ import type {
 import { postprocessResponse } from './postprocess.js';
 import { buildPrompt, buildPromptHistory } from './prompt.js';
 import { chooseSpeaker, participantName } from './speaker.js';
+import type { PersonaProfile } from '../persona/types.js';
 
 const dialogueErrorMessages = {
   room_not_found: '대화방을 찾을 수 없습니다.',
@@ -61,6 +62,31 @@ export class RoomService {
     }
   }
 
+  /** 관계 설정은 있지만 지금 대화방에 없는(또는 나간) 인물의 현재 이름과 관계 설명. 보관·삭제된 인물은 뺀다 */
+  private async findAcquaintances(
+    profile: PersonaProfile,
+    participants: readonly DialogueParticipant[],
+  ): Promise<{ name: string; description: string }[]> {
+    const present = new Set(
+      participants.flatMap((participant) =>
+        participant.persona && participant.left_at === null ? [participant.persona.slug] : [],
+      ),
+    );
+    const absent = (profile.relationships ?? []).filter(({ slug }) => !present.has(slug));
+    if (!absent.length) return [];
+    const personas = await this.store.listPersonas();
+    const found = await Promise.all(
+      absent.map(async ({ slug, description }) => {
+        const persona = personas.find((item) => item.slug === slug && item.archived_at === null);
+        const version =
+          persona?.current_version_id &&
+          (await this.store.getPersonaVersion(persona.current_version_id));
+        return version ? [{ name: version.profile.name, description }] : [];
+      }),
+    );
+    return found.flat();
+  }
+
   async runTurn(
     roomId: string,
     options: TurnOptions = {},
@@ -93,6 +119,7 @@ export class RoomService {
       knowledge,
       history,
       limits: this.config,
+      acquaintances: await this.findAcquaintances(version.profile, participants),
     };
     const promptHistory = buildPromptHistory(promptInput);
     const memories =

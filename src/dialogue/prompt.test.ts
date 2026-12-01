@@ -93,7 +93,7 @@ describe('buildPrompt', () => {
       '[아는 것] - 부두: 문이 닫혔다.\n[기억] (지금은 11월 30일. 지난 대화에서 기억하는 것. 오래된 순)\n- 출발 (오래전 대화에서)\n- 항해 (4일 전 대화에서)\n- 계약 (어제 대화에서)\n- 귀환 (오늘 대화에서)\n[지금 상황]',
     );
     expect(system).toContain(
-      '- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다\n- [아는 것]과 설정에 없는 일은 모른다.',
+      '- [기억]은 지난 일이다. 지금 일어나는 것처럼 말하지 않고, 필요할 때만 자연스럽게 꺼낸다\n- 이미 나온 사실이나 같은 표현을 되풀이하지 않는다.',
     );
     expect(result.memoryIds).toEqual([]);
     expect(buildPrompt(structuredClone(populated))).toEqual(result);
@@ -133,7 +133,9 @@ describe('buildPrompt', () => {
     expect(system).not.toContain('[관심사]');
     expect(system).not.toContain('[말투 예시]');
     expect(system).not.toContain('[아는 것] -');
-    expect(system).toContain('[함께 있는 사람] 모라 — 처음 보는 사람\n손님 — 처음 보는 사람');
+    expect(system).toContain(
+      '[함께 있는 사람] (— 뒤는 해진의 속마음이다. 그대로 입 밖에 내지 않는다)\n모라 — 처음 보는 사람\n손님 — 처음 보는 사람',
+    );
     expect(system).not.toContain('떠난 사람');
 
     const speaker = structuredClone(input.speaker);
@@ -143,28 +145,67 @@ describe('buildPrompt', () => {
       relationships: [{ slug: 'mora', description: '옛 친구' }],
     });
     const populated = buildPrompt({ ...input, speaker, knowledge: [known] }).messages[0].content;
-    expect(populated).toContain('[관심사] 별자리, 항해\n[말투 예시] - 어디 가?\n- 이리 와.');
+    expect(populated).toContain(
+      '[관심사] 별자리, 항해\n[말투 예시] (말투만 참고한다. 그대로 따라 하지 않는다)\n- 어디 가?\n- 이리 와.',
+    );
     expect(populated).toContain('[아는 것] - 부두: 문이 닫혔다.');
-    expect(populated).toContain('[함께 있는 사람] 모라 — 옛 친구');
+    expect(populated).toContain('그대로 입 밖에 내지 않는다)\n모라 — 옛 친구');
     expect(populated).toContain('[지금 상황] 등대 아래에 있다.');
   });
 
   it('시작과 이어 말하기를 넣고 연속 사용자 메시지를 합친다', () => {
     const result = buildPrompt(input);
-    expect(result.prompt_format).toBe('v6');
+    expect(result.prompt_format).toBe('v10');
     expect(result.messages.slice(1)).toEqual([
-      { role: 'user', content: '(대화가 시작된다)' },
+      {
+        role: 'user',
+        content: '(장면이 시작된다. 먼저 해진의 차례다. [지금 상황]에 맞게 말을 꺼낸다)',
+      },
       { role: 'assistant', content: ' 먼저 왔어. ' },
       { role: 'user', content: '모라: 안녕.\n떠난 사람: 갈게.\n손님: 출발할까?' },
       { role: 'assistant', content: '*끄덕인다*' },
-      { role: 'user', content: '(이어서 말한다)' },
+      {
+        role: 'user',
+        content:
+          '(이어서 말한다. 1~2문장으로 짧게. 앞에서 한 말을 되풀이하지 말고 대화를 한 걸음 진전시킨다. 자리에 없는 사람을 새로 끌어들이지 않는다)',
+      },
     ]);
     expect(result.historyMessageIds).toEqual([1n, 2n, 3n, 4n, 5n]);
   });
 
+  it('직전 발화가 다른 NPC면 진전 지시를 붙이고, 사용자면 붙이지 않는다', () => {
+    const [first, second, third, fourth] = input.history;
+    if (!first || !second || !third || !fourth) throw new Error('테스트 발화가 없습니다.');
+    const afterNpc = buildPrompt({ ...input, history: [first, second] }).messages.at(-1);
+    expect(afterNpc?.content).toBe(
+      '모라: 안녕.\n(이어서 말한다. 1~2문장으로 짧게. 앞에서 한 말을 되풀이하지 말고 대화를 한 걸음 진전시킨다. 자리에 없는 사람을 새로 끌어들이지 않는다)',
+    );
+    const afterUser = buildPrompt({
+      ...input,
+      history: [first, second, third, fourth],
+    }).messages.at(-1);
+    expect(afterUser?.content).toBe('모라: 안녕.\n떠난 사람: 갈게.\n손님: 출발할까?');
+  });
+
+  it('자리에 없는 아는 사람을 [아는 사람]으로 넣는다', () => {
+    const system = buildPrompt({
+      ...input,
+      acquaintances: [{ name: '유리', description: '옛 동료' }],
+    }).messages[0].content;
+    expect(system).toContain(
+      '[아는 사람] (지금 자리에 없다. — 뒤는 해진의 속마음이다)\n유리 — 옛 동료\n[규칙]',
+    );
+    expect(buildPrompt(input).messages[0].content).not.toContain('[아는 사람]');
+  });
+
   it('빈 히스토리에는 시작 메시지 하나를 넣는다', () => {
     const result = buildPrompt({ ...input, history: [] });
-    expect(result.messages.slice(1)).toEqual([{ role: 'user', content: '(대화가 시작된다)' }]);
+    expect(result.messages.slice(1)).toEqual([
+      {
+        role: 'user',
+        content: '(장면이 시작된다. 먼저 해진의 차례다. [지금 상황]에 맞게 말을 꺼낸다)',
+      },
+    ]);
     expect(result.historyMessageIds).toEqual([]);
   });
 

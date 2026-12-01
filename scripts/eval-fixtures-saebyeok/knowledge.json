@@ -1,0 +1,55 @@
+[
+  {
+    "title": "재개발 설명회",
+    "content": "새벽동 재개발 설명회가 이번 금요일 저녁 7시에 주민센터에서 열린다.",
+    "kind": "event",
+    "visibility": "public",
+    "scope": [],
+    "starts_at": "2026-11-01T00:00:00+09:00",
+    "ends_at": "2027-02-28T00:00:00+09:00"
+  },
+  {
+    "title": "오토바이 날치기",
+    "content": "요즘 새벽동 골목에서 밤 늦게 오토바이 날치기가 잦다.",
+    "kind": "event",
+    "visibility": "region",
+    "scope": ["새벽동"],
+    "starts_at": "2026-11-01T00:00:00+09:00",
+    "ends_at": "2027-02-28T00:00:00+09:00"
+  },
+  {
+    "title": "편의점 물류 시간",
+    "content": "새벽편의점은 새벽 2시부터 3시까지 물류 정리 때문에 계산대를 닫는다.",
+    "kind": "fact",
+    "visibility": "affiliation",
+    "scope": ["새벽편의점"]
+  },
+  {
+    "title": "카페 2층 공사",
+    "content": "골목카페 2층은 누수 공사 때문에 다음 주까지 쓸 수 없다.",
+    "kind": "fact",
+    "visibility": "affiliation",
+    "scope": ["골목카페"]
+  },
+  {
+    "title": "유나의 삼각김밥",
+    "content": "유나는 점장 몰래 유통기한이 막 지난 삼각김밥을 골목의 노숙인에게 준다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["jeong-yuna"]
+  },
+  {
+    "title": "만식이 아는 날치기범",
+    "content": "만식은 날치기범이 옛 동료 형사의 아들이라는 것을 알고 있다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["choi-man-sik"]
+  },
+  {
+    "title": "소리의 오디션",
+    "content": "소리는 지난달 기획사 오디션에 떨어진 것을 부모님께 숨기고 있다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["han-sori"]
+  }
+]

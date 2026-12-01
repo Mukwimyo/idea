@@ -124,7 +124,7 @@ describe('RoomService', () => {
       .mockImplementationOnce(async (request) => {
         expect(onMemorySummary).toHaveBeenCalledTimes(1);
         const latest = (await store.listMessages(room.id)).at(-1);
-        expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v6' });
+        expect(await store.getGeneration(latest?.id ?? 0n)).toMatchObject({ prompt_format: 'v10' });
         expect(request.messages[1]?.content).toContain('해진: 지도를 가져올게.');
         return reply('손님 | 해진은 지도를 가져오기로 했다.');
       });
@@ -185,7 +185,7 @@ describe('RoomService', () => {
     }
     chat.mockResolvedValue(reply('지도를 가져올게.'));
     const result = await disabled.runTurn(room.id);
-    expect(result.generation).toMatchObject({ prompt_format: 'v6', memory_ids: [] });
+    expect(result.generation).toMatchObject({ prompt_format: 'v10', memory_ids: [] });
     expect(result.snapshot.content).not.toContain('\n[기억]');
     expect(chat).toHaveBeenCalledTimes(1);
     expect(readMemories).not.toHaveBeenCalled();
@@ -216,7 +216,7 @@ describe('RoomService', () => {
       persona_version_id: version.id,
       prompt_snapshot_id: first.snapshot.id,
       history_message_ids: [last.id],
-      prompt_format: 'v6',
+      prompt_format: 'v10',
       provider: 'fake-model',
       model: 'resolved-model',
       options: { model: 'requested-model', temperature: 0.5, maxTokens: 300 },
@@ -273,6 +273,28 @@ describe('RoomService', () => {
     expect(chat.mock.calls[1]?.[0].messages).toEqual(rebuilt.messages);
   });
 
+  it('자리에 없는 관계 인물만 현재 이름으로 [아는 사람]에 넣는다', async () => {
+    const { store, chat, service, room } = await setup();
+    await store.savePersonaVersion('hejin', {
+      ...profile,
+      relationships: [
+        { slug: 'yuri', description: '옛 동료' },
+        { slug: 'mora', description: '같이 있는 친구' },
+        { slug: 'ghost', description: '없는 사람' },
+      ],
+    });
+    await store.savePersonaVersion('yuri', { ...profile, name: '유리' });
+    const mora = await store.savePersonaVersion('mora', { ...profile, name: '모라' });
+    await store.addParticipant(room.id, { persona_id: mora.persona_id, user_name: null });
+    chat.mockResolvedValue(reply('그래.'));
+    const turn = await service.runTurn(room.id, { speaker: 'hejin' });
+    expect(turn.snapshot.content).toContain(
+      '[아는 사람] (지금 자리에 없다. — 뒤는 해진의 속마음이다)\n유리 — 옛 동료\n[규칙]',
+    );
+    expect(turn.snapshot.content).not.toContain('없는 사람');
+    expect(turn.snapshot.content).toContain('모라 — 같이 있는 친구');
+  });
+
   it('현재 인물 버전과 생성 시각에 맞는 지식만 스냅샷에 사용한다', async () => {
     const { store, chat, service, version, room } = await setup();
     const secret = {
@@ -294,7 +316,7 @@ describe('RoomService', () => {
     const next = await store.savePersonaVersion('hejin', { ...profile, name: '해린' });
     const second = await service.runTurn(room.id);
 
-    expect(first.snapshot.content).toContain('[아는 것] - 봉인: 숨긴 지도');
+    expect(first.snapshot.content).toContain('[아는 것] - 봉인 (나만 아는 비밀): 숨긴 지도');
     expect(first.snapshot.content).not.toContain('다른 인물의 비밀');
     expect(first.snapshot.content).not.toContain('지난 소문');
     expect(first.generation.persona_version_id).toBe(version.id);
