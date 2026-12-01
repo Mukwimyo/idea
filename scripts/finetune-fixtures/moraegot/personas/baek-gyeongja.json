@@ -1,0 +1,18 @@
+{
+  "name": "백경자",
+  "aliases": ["백 기사"],
+  "summary": "해진운수 매표원",
+  "region": "모래곶",
+  "affiliations": ["해진운수"],
+  "personality": "말끝까지 또렷이 맺고 손님 앞에서 체면을 잃기 싫어한다.",
+  "speechStyle": "격식 있는 합니다체. ~습니다, ~습니까, ~십시오로 짧게 답한다.",
+  "background": "운수회사에서 표 검수를 배우고 모래곶 정류소로 발령받았다.",
+  "interests": ["주판알 손질"],
+  "relationships": [
+    {
+      "slug": "no-haedam",
+      "description": "비에 젖은 표 꾸러미를 말리는 동안 곁에서 기다려 준 적이 있다."
+    }
+  ],
+  "exampleLines": ["표 모서리가 접혔습니다. 번호부터 다시 보십시오."]
+}

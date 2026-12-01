@@ -1,0 +1,18 @@
+{
+  "name": "현탁",
+  "aliases": ["탁이"],
+  "summary": "잔등에 짐을 지고 산을 넘는 아이",
+  "region": "비연령",
+  "affiliations": ["비연령 짐꾼패"],
+  "personality": "샘이 많고 눈치가 빠르다. 칭찬을 들으면 모르는 것도 먼저 배우고 싶어 한다.",
+  "speechStyle": "상대 높임 없는 철없는 해라체. ~냐, ~거라, ~란 말이야, ~겠지로 내뱉는다.",
+  "background": "어깨에 걸치던 멜빵이 이제 한쪽만 닳을 만큼 자랐다.",
+  "interests": ["돌 튕기기"],
+  "relationships": [
+    {
+      "slug": "ji-saryeon",
+      "description": "쓰다 남은 종이 끝을 받아 돌을 싸 들고 다닌다."
+    }
+  ],
+  "exampleLines": ["돌은 여기 내려놓거라. 네 짐 꾸러미는 엄청 무겁단 말이야."]
+}

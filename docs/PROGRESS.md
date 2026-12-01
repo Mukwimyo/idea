@@ -23,6 +23,8 @@
 - PR #28 (D-016-A): 읽기 전용 관리자 API·로컬 서버(`npm run admin`, 127.0.0.1:5174), `listMessages` `afterId`, `ADMIN_PORT`. 테스트 236개. 실제 Supabase로 응답 확인. 메모: D-016-B의 Vite 프록시는 `changeOrigin: true`여야 Host 검사(403)를 통과한다
 - PR #29 (D-016-B): 관리자 페이지(인물 목록·프로필·관계도·대화방 지켜보기)와 시스템·라이트·다크 테마. 테스트 249개. `npm run build` 후 `npm run admin` → http://127.0.0.1:5174
 
+- **D-019 파인튜닝 준비** (2026-12-01): 학습 세계 3개·데이터 생성기(`scripts/finetune-data.ts`)·학습 스크립트(`scripts/finetune/train.py`)·시험 서버(`scripts/hf-serve.py`). 학습 환경 `D:\DevTools\mlenv`(PyTorch 2.11 cu128, transformers 5.24, peft, bitsandbytes). 3060 PC `data/finetune/`에 예시 337개(1회 247 + 중단된 3회분 76 + 시험 14). 사람 확인 전
+
 ## 다음 작업
 
 1. **D-002 모델**: `exaone3.5:7.8b`로 결정(사용자). 남은 일: 5060 PC에서 확인. 라이선스 제약(연구 목적만, 출력으로 다른 모델 학습 금지 → D-010-3 영향)은 DESIGN D-002
@@ -43,6 +45,10 @@
 - Codex 위임 시 `--model gpt-6.2-sol`로 지정한다 (2026-11-30 D-015-A 위임에서 동작 확인)
 
 ## 사용자 확인 대기
+
+- (2026-12-01) **시스템 메모리 부족으로 백그라운드 작업 3개가 강제 종료됨**: CLOVA 14B 원본 다운로드(15GB/약 28GB), Kanana 원본 다운로드(8.8GB/약 16GB), 학습 데이터 3회 생성(76개에서 중단). Claude Code가 메모리 부족 시 멈춘 것이라 자동으로 다시 시작하지 않았다. 다시 시작할지 사용자 확인 필요. 다운로드는 같은 명령으로 이어 받는다: `HF_HOME=D:\DevTools\ml\hf-home D:\DevTools\mlenv\Scripts\hf.exe download <모델>`
+- (2026-12-01) CLOVA 시험은 다운로드가 끝나야 한다(`scripts/hf-serve.py ... --skip-reasoning` → `LLM_BASE_URL=http://127.0.0.1:8001/v1`로 평가). 라이선스: 출력 사용·상업 이용 가능, 단 "Powered by HyperCLOVA X" 표기, 출력으로 학습한 모델을 배포하면 이름 앞에 "HyperCLOVA X"
+- (2026-12-01) 학습 데이터 사람 확인: `data/finetune/<시각>.md`에서 뺄 예시 번호를 `<시각>.exclude`에 적는다
 
 
 

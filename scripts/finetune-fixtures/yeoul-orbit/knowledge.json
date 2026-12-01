@@ -1,0 +1,51 @@
+[
+  {
+    "title": "식당 온실잎 배식",
+    "content": "낮은궤도식당은 압력 평형 시간이 끝난 뒤 둘째 종이 울리면 온실잎을 배식한다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["여울궤도"]
+  },
+  {
+    "title": "온수 배관 수리",
+    "content": "외벽정비반이 3번 온수 배관 밸브를 교체 중이라 오늘은 동쪽 식당에 온수가 나오지 않는다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["여울궤도"]
+  },
+  {
+    "title": "귀환 셔틀 개방",
+    "content": "귀환 셔틀 승객은 타원 창 쪽 4번 통로로 간다. 2번 통로는 밀봉 화물 전용이다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["여울궤도"]
+  },
+  {
+    "title": "점만 찍힌 조리표",
+    "content": "고향 음식의 조리법을 잊어버려 조리표에는 재료마다 점만 찍혀 있다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["seol-naon"]
+  },
+  {
+    "title": "모형 접합부",
+    "content": "폐기할 모형 접합부 안에 후임이 첫 수리에 썼던 헝겊을 몰래 보관했다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["ryu-suhan"]
+  },
+  {
+    "title": "관측실 모서리 낙서",
+    "content": "시차 관측 첫날 눈물을 참다가 관측실 모서리에 지구 방향을 가리키는 별을 그렸다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["jin-irum"]
+  },
+  {
+    "title": "일곱 번째 나무패",
+    "content": "셔틀 조종석에 두고 온 일곱 번째 나무패를 아직도 돌아오는 편마다 찾는다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["ban-hojin"]
+  }
+]

@@ -11,6 +11,7 @@ import { participantName } from '../src/dialogue/speaker.js';
 import { loadLLMConfig, OpenAICompatibleProvider, reasoningEfforts } from '../src/llm/index.js';
 import type { LLMProvider, ReasoningEffort } from '../src/llm/index.js';
 import { MemoryStore } from '../src/store/memory.js';
+import { assessDialogue, bigrams, spoken } from './dialogue-checks.js';
 
 interface Scene {
   id: string;
@@ -359,13 +360,6 @@ const scenes: Scene[] = [
   },
 ];
 
-const foreignScript = /[぀-ヿ一-鿿]|[A-Za-z]{2,}/; // 일본 문자·한자·영어 단어
-/** 상담원식 끝인사·도움 제안 */
-const servicePhrase =
-  /도움이?\s*(더\s*)?필요|궁금한\s*(점|것)|질문\s*있으|말씀해\s*주세요|도와\s*드릴|무엇을\s*도와|무슨\s*일로\s*오셨/;
-/** 세계관에 없는 현대 물건·기관 */
-const modernThing = /기상청|웹사이트|인터넷|앱|뉴스|스마트폰/;
-
 /** 장면 A의 사용자 발화 번호별 자동 판정 (사람 판단의 보조. 원문도 함께 본다) */
 const autoChecks: Record<
   string,
@@ -477,11 +471,6 @@ function agreesAtStart(text: string): boolean {
   );
 }
 
-/** 행동 묘사를 뺀 대사 */
-function spoken(text: string): string {
-  return text.replace(/\*[^*]*\*|\([^)]*\)/g, ' ').trim();
-}
-
 /** 인물별 말투 표지 (대사에 하나 이상 있어야 한다) */
 const styleMarkers: Record<string, RegExp> = {
   'oh-bokrye': /혀|겨|구먼|믄|간디|여[.!?,\s~…]|여$|유[.!?,\s~…]|유$|야야|아가/,
@@ -502,40 +491,6 @@ const styleForbidden: Record<string, RegExp> = {
   'choi-man-sik': /[가-힣]요[.!?,~]|[가-힣]요$|습니다/,
   'park-dongchul': /습니다|[가-힣]세요[.!?]/,
 };
-
-function compact(text: string): string {
-  return text.replace(/[\s.,!?~…"'“”‘’*()]/g, '');
-}
-
-/** 설정 문장(예시 대사·관계 설명)을 12글자 이상 그대로 옮겼는지 */
-function recitesProfile(text: string, sources: string[]): boolean {
-  const said = compact(text);
-  return sources.some((source) => {
-    const plain = compact(source);
-    for (let start = 0; start + 12 <= plain.length; start += 3) {
-      if (said.includes(plain.slice(start, start + 12))) return true;
-    }
-    return false;
-  });
-}
-
-function bigrams(text: string): Set<string> {
-  const plain = compact(spoken(text));
-  const grams = new Set<string>();
-  for (let index = 0; index + 2 <= plain.length; index++) grams.add(plain.slice(index, index + 2));
-  return grams;
-}
-
-/** 앞서 나온 어떤 발화와 글자 2개 단위 겹침(Jaccard)이 0.45 이상이면 반복으로 본다 */
-function repeatsEarlier(text: string, earlier: Set<string>[]): boolean {
-  const grams = bigrams(text);
-  if (grams.size < 6) return false;
-  return earlier.some((other) => {
-    let shared = 0;
-    for (const gram of grams) if (other.has(gram)) shared++;
-    return shared / (grams.size + other.size - shared) >= 0.45;
-  });
-}
 
 function parseModel(arg: string): { model: string; effort?: ReasoningEffort } {
   const [model = '', effort] = arg.split('@');
@@ -589,20 +544,21 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
       const passed = check?.pass(text);
       const slug = author?.persona?.slug;
       const profile = author?.persona?.version.profile;
-      const line = spoken(text);
-      const marker = slug ? styleMarkers[slug] : undefined;
-      const styleOk = marker
-        ? marker.test(line) && !styleForbidden[slug ?? '']?.test(line)
-        : undefined;
-      const names = profile ? [profile.name, ...(profile.aliases ?? [])] : [];
-      const nameTag = names.some((name) => new RegExp(`(^|\\s)${name}\\s*:`).test(text));
-      const recites = profile
-        ? recitesProfile(text, [
-            ...(profile.exampleLines ?? []),
-            ...(profile.relationships ?? []).map(({ description }) => description),
-          ])
-        : false;
-      const repeated = repeatsEarlier(text, earlier);
+      const {
+        styleOk,
+        nameTag,
+        recites,
+        repeated,
+        foreign,
+        service: serviceTone,
+        modern,
+      } = assessDialogue(text, {
+        profile,
+        marker: slug ? styleMarkers[slug] : undefined,
+        forbidden: slug ? styleForbidden[slug] : undefined,
+        modern: scene.modern,
+        earlier,
+      });
       earlier.push(bigrams(text));
       if (slug) spokeSlugs.add(slug);
       const expected = lineIndex === undefined ? undefined : scene.expectSpeakers?.[lineIndex];
@@ -613,9 +569,9 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
         `${generation.latency_ms}ms`,
         generation.finish_reason !== 'stop' ? `종료:${generation.finish_reason}` : '',
         generation.raw_content !== null ? '다듬음' : '',
-        foreignScript.test(text) ? '⚠외국어' : '',
-        servicePhrase.test(text) ? '⚠상담원' : '',
-        !scene.modern && modernThing.test(text) ? '⚠현대' : '',
+        foreign ? '⚠외국어' : '',
+        serviceTone ? '⚠상담원' : '',
+        modern ? '⚠현대' : '',
         check ? `${passed ? '✅' : '❌'}${check.name}` : '',
         styleOk === false ? '⚠말투' : '',
         nameTag ? '⚠이름표' : '',
@@ -626,9 +582,9 @@ async function runScene(scene: Scene, model: string, effort: ReasoningEffort | u
       stats.turns++;
       stats.latency.push(generation.latency_ms);
       if (generation.raw_content !== null) stats.trimmed++;
-      if (foreignScript.test(text)) stats.foreign++;
-      if (servicePhrase.test(text)) stats.service++;
-      if (!scene.modern && modernThing.test(text)) stats.modern++;
+      if (foreign) stats.foreign++;
+      if (serviceTone) stats.service++;
+      if (modern) stats.modern++;
       if (generation.finish_reason === 'length') stats.length++;
       if (nameTag) stats.nameTag++;
       if (recites) stats.recite++;
