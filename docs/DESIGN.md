@@ -911,10 +911,12 @@ npm run web:dev     # 페이지 개발 서버(5173, /api는 5174로 프록시). 
 #### 준비 작업 목록
 
 - [x] 학습 환경 `D:\DevTools\ml\venv` (C 드라이브 미사용. pip 캐시·임시·HF 캐시도 `D:\DevTools\ml` 아래)
-- [ ] D-019-A 학습 데이터 생성 스크립트 `scripts/finetune-data.ts`: 학습 세계 fixtures(`scripts/finetune-fixtures/`) + 후보 생성 + 자동 거르기 + JSONL 내보내기 + 사람 확인용 Markdown
-- [ ] D-019-B 학습 세계 fixtures: 평가와 겹치지 않는 시대·지역 3개 이상, 인물 12명 이상(말투가 서로 다른), 장면 30개 이상(1:1, 2인+사용자, NPC끼리, 유도·비밀·모름 질문, 감정, 긴 대화)
-- [ ] D-019-C 학습 스크립트 `scripts/finetune/train.py`(peft QLoRA)와 Ollama 가져오기 절차
-- [ ] 원본 가중치 `kakaocorp/kanana-1.5-8b-instruct-2505` 받기(약 16GB, `D:\DevTools\ml\hf-home`)
+- [x] D-019-A 학습 데이터 생성 스크립트 `scripts/finetune-data.ts`: 학습 세계 fixtures(`scripts/finetune-fixtures/`) + 후보 생성 + 자동 거르기 + JSONL 내보내기 + 사람 확인용 Markdown
+- [x] D-019-B 학습 세계 fixtures(모래곶·여울궤도·비연령, 인물 12명, 장면 30개): 평가와 겹치지 않는 시대·지역 3개 이상, 인물 12명 이상(말투가 서로 다른), 장면 30개 이상(1:1, 2인+사용자, NPC끼리, 유도·비밀·모름 질문, 감정, 긴 대화)
+- [x] D-019-C 학습 스크립트 `scripts/finetune/train.py`(peft QLoRA, `--dry-run`으로 형식 확인 완료). Ollama 가져오기 절차는 첫 학습 뒤 확인
+- [x] 시험 서버 `scripts/hf-serve.py`(transformers 모델을 OpenAI 호환으로 띄움. CLOVA·학습 어댑터 평가용)
+- 다듬은 후보: 응답 다듬기가 고친 후보도 고친 대사를 목표로 받아들인다(형식 습관 교정). 다음 턴에는 다듬지 않은 후보를 우선 이어 붙인다
+- [ ] 원본 가중치 `kakaocorp/kanana-1.5-8b-instruct-2505` 받기(약 16GB, `D:\DevTools\ml\hf-home`). 2026-12-01 8.8GB에서 중지(시스템 메모리 부족으로 백그라운드 작업이 강제 종료). 같은 명령으로 다시 받으면 이어 받는다
 
 ## 요구사항 (2026-11-30 사용자 정리)
 
