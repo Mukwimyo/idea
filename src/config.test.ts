@@ -29,7 +29,7 @@ describe('loadNpcConfig', () => {
   it('D-014와 D-015 기본값을 사용한다', () => {
     expect(loadNpcConfig({})).toEqual({
       store: 'supabase',
-      factCheck: false,
+      factCheck: true,
       temperature: 0.5,
       maxTokens: 300,
       historyCharBudget: 4000,
@@ -48,11 +48,11 @@ describe('loadNpcConfig', () => {
         DIALOGUE_HISTORY_CHARS: '120',
         DIALOGUE_HISTORY_MESSAGES: '0',
         DIALOGUE_KNOWLEDGE_CHARS: '0',
-        DIALOGUE_FACT_CHECK: 'true',
+        DIALOGUE_FACT_CHECK: 'false',
       }),
     ).toEqual({
       store: 'memory',
-      factCheck: true,
+      factCheck: false,
       temperature: 0,
       maxTokens: 88,
       historyCharBudget: 120,

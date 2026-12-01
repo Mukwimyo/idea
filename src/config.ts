@@ -82,7 +82,7 @@ export function loadNpcConfig(env: Record<string, string | undefined> = process.
   if (enabled !== 'true' && enabled !== 'false') {
     throw new Error('MEMORY_ENABLED에는 true 또는 false를 지정해야 합니다.');
   }
-  const factCheck = env.DIALOGUE_FACT_CHECK?.trim() || 'false';
+  const factCheck = env.DIALOGUE_FACT_CHECK?.trim() || 'true';
   if (factCheck !== 'true' && factCheck !== 'false') {
     throw new Error('DIALOGUE_FACT_CHECK에는 true 또는 false를 지정해야 합니다.');
   }
