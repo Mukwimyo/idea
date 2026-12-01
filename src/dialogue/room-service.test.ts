@@ -9,7 +9,11 @@ import { DialogueError, RoomService } from './room-service.js';
 import { chooseSpeaker } from './speaker.js';
 
 const now = () => new Date('2026-11-30T12:00:00Z');
-const config = loadNpcConfig({ NPC_STORE: 'memory', DIALOGUE_HISTORY_MESSAGES: '1' });
+const config = loadNpcConfig({
+  NPC_STORE: 'memory',
+  DIALOGUE_HISTORY_MESSAGES: '1',
+  DIALOGUE_FACT_CHECK: 'false',
+});
 const profile = {
   name: '해진',
   aliases: ['지도 선생'],
@@ -175,7 +179,7 @@ describe('RoomService', () => {
     const disabled = new RoomService(
       store,
       provider,
-      loadNpcConfig({ MEMORY_ENABLED: 'false' }),
+      loadNpcConfig({ MEMORY_ENABLED: 'false', DIALOGUE_FACT_CHECK: 'false' }),
       now,
     );
     const readMemories = vi.spyOn(store, 'listMemories');
@@ -374,5 +378,46 @@ describe('RoomService', () => {
     await expect(service.runTurn(room.id)).rejects.toThrow('생성 중 새 발화');
     expect((await store.listMessages(room.id)).map(({ content }) => content)).toEqual(['잠깐!']);
     expect(await store.getGeneration(2n)).toBeUndefined();
+  });
+
+  it('사실 짚기: 겹치는 지식은 호출 없이, 없으면 확인 호출 결과로 문구를 붙인다 (D-018-C)', async () => {
+    const { store, chat, provider, room, user } = await setup();
+    const service = new RoomService(
+      store,
+      provider,
+      loadNpcConfig({ NPC_STORE: 'memory', MEMORY_ENABLED: 'false' }),
+      now,
+    );
+    await store.addKnowledgeItem({
+      title: '동쪽 잔교 보수',
+      content: '새벽 물품은 서쪽 잔교에서 받는다.',
+      kind: 'fact',
+      visibility: 'public',
+      scope: [],
+    });
+    await store.addMessage({
+      room_id: room.id,
+      participant_id: user.id,
+      content: '동쪽 잔교에서 받으면 되죠?',
+    });
+    chat.mockResolvedValueOnce(reply('서쪽입니다.'));
+    const first = await service.runTurn(room.id);
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(first.generation.prompt_format).toBe('v10f');
+    expect(chat.mock.calls[0]?.[0].messages.at(-1)?.content).toContain(
+      '(속으로 떠올린다: 새벽 물품은 서쪽 잔교에서 받는다. 상대의 말이 이와 다르면',
+    );
+
+    await store.addMessage({
+      room_id: room.id,
+      participant_id: user.id,
+      content: '용 잡는 법 알아요?',
+    });
+    chat.mockResolvedValueOnce(reply('모름')).mockResolvedValueOnce(reply('모르겠소.'));
+    const second = await service.runTurn(room.id);
+    expect(chat).toHaveBeenCalledTimes(3);
+    expect(chat.mock.calls[1]?.[0]).toMatchObject({ temperature: 0, maxTokens: 100 });
+    expect(chat.mock.calls[2]?.[0].messages.at(-1)?.content).toContain('(속으로 확인한다:');
+    expect(second.message.content).toBe('모르겠소.');
   });
 });

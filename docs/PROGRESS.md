@@ -29,7 +29,7 @@
    - (2026-11-30) NPC끼리 대화 품질 문제로 2차 비교를 했다(`docs/MODEL_EVAL.md` "2차 비교"). Claude 잠정 판단: Kanana 1.5 8B가 인물다움이 가장 낫고 Apache 2.0. **교체 여부는 사용자 결정 대기.** 3060 PC에 `cookieshake/kanana-1.5-8b-instruct-2505:Q4_K_M`, `qwen3.5:9b`를 받아 두었다
    - (2026-11-30) D-017 반복 개선 진행 중(브랜치 `claude/prompt-v7`): 프롬프트 v7~v10, 화자 고르기·응답 다듬기 보완, 평가 세계 2개(청솔골·새벽동)와 장면 D~R 추가. 결과는 `docs/MODEL_EVAL.md` "D-017 반복 개선". 남은 알려진 제약: 유도 질문 맞장구(Kanana), 비밀 지키기는 확률적, 긴 NPC 대화에서 장면을 끝내는 판단 없음(D-004 3단계에서)
    - (2026-12-01) 14B 시험(`docs/MODEL_EVAL.md` "14B 모델 시험"): qwen3:14b는 유도 질문에 강하지만 반복·인물다움이 나빠 Kanana보다 낫지 않다(Claude 판단). 5060 흉내 시 초당 약 7.5토큰. HyperCLOVA X SEED Think 14B는 Ollama가 구조를 지원하지 않아 실행 못 함 → **NAVER llama.cpp 설치 여부 사용자 결정 대기**. 3060 PC에 `qwen3:14b`, `hf.co/naver-ellm/HyperCLOVAX-SEED-Think-14B-GGUF` 받아 둠
-   - (2026-12-01) D-018 Kanana 끌어올리기(브랜치 `claude/kanana-tuning`): 샘플링 설정(효과 없음, 기본 끔), 양자화(Q4 유지), **사실 짚기**(`DIALOGUE_FACT_CHECK`, 지식·비밀 항목 10/27 → 21/27). 사실 짚기를 기본으로 켤지 **사용자 결정 대기**. 다음 후보: 파인튜닝(LoRA)
+   - (2026-12-01) D-018 Kanana 끌어올리기(브랜치 `claude/kanana-tuning`): 샘플링 설정(효과 없음, 기본 끔), 양자화(Q4 유지), **사실 짚기**(`DIALOGUE_FACT_CHECK`, 지식·비밀 항목 10/27 → 21/27). 사실 짚기는 기본 켬(2026-12-01 사용자 결정, PR로 반영). 다음 후보: 파인튜닝(LoRA)
    - 3060 PC 재부팅 뒤 Ollama 앱이 띄운 서버는 `D:\Ollama\models`를 못 읽는다(모델 0개). 앱을 끄고 `OLLAMA_MODELS=D:\Ollama\models`로 `ollama serve`를 직접 실행하면 된다. 근본 원인은 미해결
 2. **프롬프트 개선**: v3 적용(v3b + 온도 0.5). 남은 문제: 지어내기 약 40%, 일부 상담원 문장. 8B 모델 한계에 가까워, 더 다듬으려면 기억(D-004 2단계)이나 12GB용 큰 모델을 검토한다 (`docs/MODEL_EVAL.md` "프롬프트 v3"
 3. **D-015 기억: 마무리** (2026-11-30). D-015-E(PR #23) → 3차 평가 → D-015-F(PR #25, 대화 프롬프트 v6) → 4차 평가(`docs/MODEL_EVAL.md` "4차 결과"). 다음 날 회상만 기준 미달(사람 판정 3/5)이라 알려진 제약으로 적고 종료 기준대로 마무리. 남은 사용자 작업: 5060 PC에서 `ollama pull bge-m3`
