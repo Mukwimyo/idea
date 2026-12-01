@@ -29,6 +29,7 @@ describe('loadNpcConfig', () => {
   it('D-014와 D-015 기본값을 사용한다', () => {
     expect(loadNpcConfig({})).toEqual({
       store: 'supabase',
+      factCheck: false,
       temperature: 0.5,
       maxTokens: 300,
       historyCharBudget: 4000,
@@ -47,9 +48,11 @@ describe('loadNpcConfig', () => {
         DIALOGUE_HISTORY_CHARS: '120',
         DIALOGUE_HISTORY_MESSAGES: '0',
         DIALOGUE_KNOWLEDGE_CHARS: '0',
+        DIALOGUE_FACT_CHECK: 'true',
       }),
     ).toEqual({
       store: 'memory',
+      factCheck: true,
       temperature: 0,
       maxTokens: 88,
       historyCharBudget: 120,
@@ -57,6 +60,17 @@ describe('loadNpcConfig', () => {
       knowledgeCharBudget: 0,
       memory: memoryDefaults,
     });
+  });
+
+  it('샘플링 조정값은 설정했을 때만 읽는다 (D-018)', () => {
+    expect(loadNpcConfig({ DIALOGUE_TOP_P: ' ' })).not.toHaveProperty('topP');
+    expect(
+      loadNpcConfig({
+        DIALOGUE_TOP_P: '1',
+        DIALOGUE_FREQUENCY_PENALTY: '-2',
+        DIALOGUE_PRESENCE_PENALTY: '0.6',
+      }),
+    ).toMatchObject({ topP: 1, frequencyPenalty: -2, presencePenalty: 0.6 });
   });
 
   it('기억 설정을 읽고 빈 임베딩 모델을 허용한다', () => {
@@ -93,6 +107,11 @@ describe('loadNpcConfig', () => {
     ['DIALOGUE_HISTORY_CHARS', ' '],
     ['DIALOGUE_HISTORY_MESSAGES', '2.5'],
     ['DIALOGUE_KNOWLEDGE_CHARS', '-1'],
+    ['DIALOGUE_FACT_CHECK', 'yes'],
+    ['DIALOGUE_TOP_P', '0'],
+    ['DIALOGUE_TOP_P', '1.1'],
+    ['DIALOGUE_FREQUENCY_PENALTY', '2.5'],
+    ['DIALOGUE_PRESENCE_PENALTY', 'abc'],
     ['MEMORY_ENABLED', 'yes'],
     ['MEMORY_CHUNK_MESSAGES', '0'],
     ['MEMORY_HALF_LIFE_HOURS', '0'],

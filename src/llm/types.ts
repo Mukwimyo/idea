@@ -14,6 +14,9 @@ export interface ChatOptions {
   temperature?: number;
   maxTokens?: number;
   stop?: string[];
+  topP?: number; // 0 초과 1 이하. 없으면 보내지 않는다(서버 기본값)
+  frequencyPenalty?: number; // -2~2. 나온 횟수만큼 같은 토큰을 덜 쓰게 한다
+  presencePenalty?: number; // -2~2. 한 번이라도 나온 토큰을 덜 쓰게 한다
   reasoningEffort?: ReasoningEffort; // 없으면 설정값, 설정에도 없으면 보내지 않는다
 }
 

@@ -25,7 +25,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
       throw new LLMError('invalid_request', '대화 메시지를 하나 이상 입력해야 합니다.');
     }
 
-    const { temperature, maxTokens } = request;
+    const { temperature, maxTokens, topP, frequencyPenalty, presencePenalty } = request;
     const reasoningEffort = request.reasoningEffort ?? this.#config.reasoningEffort;
     const stop = request.stop?.slice();
     const model = request.model ?? this.#config.model;
@@ -42,6 +42,9 @@ export class OpenAICompatibleProvider implements LLMProvider {
           stream: false,
           ...(temperature !== undefined ? { temperature } : {}),
           ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+          ...(topP !== undefined ? { top_p: topP } : {}),
+          ...(frequencyPenalty !== undefined ? { frequency_penalty: frequencyPenalty } : {}),
+          ...(presencePenalty !== undefined ? { presence_penalty: presencePenalty } : {}),
           ...(stop !== undefined ? { stop } : {}),
           ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
         }),
@@ -71,6 +74,9 @@ export class OpenAICompatibleProvider implements LLMProvider {
         model,
         ...(temperature !== undefined ? { temperature } : {}),
         ...(maxTokens !== undefined ? { maxTokens } : {}),
+        ...(topP !== undefined ? { topP } : {}),
+        ...(frequencyPenalty !== undefined ? { frequencyPenalty } : {}),
+        ...(presencePenalty !== undefined ? { presencePenalty } : {}),
         ...(stop !== undefined ? { stop } : {}),
         ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
       },

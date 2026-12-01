@@ -25,13 +25,15 @@ export interface PromptInput {
   memory?: { items: readonly MemoryCandidate[]; now: Date };
   /** 관계 설정이 있지만 지금 자리에 없는 인물 (D-017 v10) */
   acquaintances?: readonly { name: string; description: string }[];
+  /** 사실 짚기 문구 (D-018-C). 다른 사람의 말 뒤에 붙인다 */
+  factCue?: string;
 }
 
 export interface DialoguePrompt {
   messages: [ChatMessage, ...ChatMessage[]];
   historyMessageIds: MessageId[];
   memoryIds: string[];
-  prompt_format: 'v10';
+  prompt_format: 'v10' | 'v10f'; // v10f: 사실 짚기 문구가 붙음 (D-018-C)
 }
 
 /** 프롬프트용 지식 줄. 비공개 지식은 말하는 인물만 받으므로 비밀 표시를 붙인다 */
@@ -111,7 +113,7 @@ function buildSystemMessage(input: PromptInput): ChatMessage {
 }
 
 export function buildPromptHistory(
-  input: Pick<PromptInput, 'speaker' | 'participants' | 'history' | 'limits'>,
+  input: Pick<PromptInput, 'speaker' | 'participants' | 'history' | 'limits' | 'factCue'>,
 ) {
   const { speaker, history, limits } = input;
   const participants = new Map(
@@ -156,6 +158,11 @@ export function buildPromptHistory(
   } else if (last && newest?.persona_id) {
     last.content += `\n${continueCue}`;
   }
+  // 사실 짚기(D-018-C): 다른 사람의 말 뒤에만 붙인다
+  const tail = dialogue.at(-1);
+  if (input.factCue && tail?.role === 'user' && newest?.persona_id !== speaker.persona_id) {
+    tail.content += `\n${input.factCue}`;
+  }
   if (dialogue[0]?.role !== 'user') {
     const { name } = speaker.persona.version.profile;
     dialogue.unshift({
@@ -182,6 +189,6 @@ export function buildPrompt(
     messages: [buildSystemMessage(memory ? { ...input, memory } : input), ...history.dialogue],
     historyMessageIds: history.historyMessageIds,
     memoryIds: memory?.items.flatMap(({ source, id }) => (source === 'memory' ? [id] : [])) ?? [],
-    prompt_format: 'v10',
+    prompt_format: input.factCue ? 'v10f' : 'v10',
   };
 }
