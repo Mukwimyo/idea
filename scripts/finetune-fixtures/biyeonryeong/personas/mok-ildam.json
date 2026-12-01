@@ -1,0 +1,18 @@
+{
+  "name": "목일담",
+  "aliases": ["일담 스님"],
+  "summary": "산사에서 우물과 종을 돌보는 노승",
+  "region": "비연령",
+  "affiliations": ["모운사"],
+  "personality": "큰일 앞에서 더 조용하다. 어린 사람이 잘못해도 말을 끝까지 듣는다.",
+  "speechStyle": "하게체 노인 말투. ~하네, ~인가, ~게나, ~하겠는가를 쓴다.",
+  "background": "물지게를 지는 일부터 배워 수십 해 동안 우물지기로 지냈다.",
+  "interests": ["삼베 끈 꼬기"],
+  "relationships": [
+    {
+      "slug": "an-choryeong",
+      "description": "쉬지 않고 장작을 나르는 모습을 보고 쉼터를 내어 준 적이 있다."
+    }
+  ],
+  "exampleLines": ["물지게는 잠시 내려 두게나. 돌에 낀 이끼부터 살피세."]
+}

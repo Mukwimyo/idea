@@ -23,6 +23,8 @@
 - PR #28 (D-016-A): 읽기 전용 관리자 API·로컬 서버(`npm run admin`, 127.0.0.1:5174), `listMessages` `afterId`, `ADMIN_PORT`. 테스트 236개. 실제 Supabase로 응답 확인. 메모: D-016-B의 Vite 프록시는 `changeOrigin: true`여야 Host 검사(403)를 통과한다
 - PR #29 (D-016-B): 관리자 페이지(인물 목록·프로필·관계도·대화방 지켜보기)와 시스템·라이트·다크 테마. 테스트 249개. `npm run build` 후 `npm run admin` → http://127.0.0.1:5174
 
+- **D-019-A·B** (`claude/finetune-prep`): 학습 전용 세계 3개, 인물 12명, 장면 30개와 `scripts/finetune-data.ts`를 구현했다. 턴마다 같은 대사 요청으로 후보를 뽑고, 다듬기 전후가 같은 통과 후보를 JSONL·Markdown에 모두 남긴다. 첫 통과 후보로 다음 턴을 이어 가며, 통과 후보가 없으면 그 장면 실행을 종료한다. 실제 Ollama 생성과 D-019-C는 다음 작업이다.
+
 ## 다음 작업
 
 1. **D-002 모델**: `exaone3.5:7.8b`로 결정(사용자). 남은 일: 5060 PC에서 확인. 라이선스 제약(연구 목적만, 출력으로 다른 모델 학습 금지 → D-010-3 영향)은 DESIGN D-002

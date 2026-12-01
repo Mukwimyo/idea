@@ -1,0 +1,18 @@
+{
+  "name": "장만길",
+  "aliases": ["장 선장"],
+  "summary": "작은 통통배 선장",
+  "region": "모래곶",
+  "affiliations": ["모래곶선단"],
+  "personality": "말이 거칠고 손이 빠르다. 배를 아끼지만 위험할 땐 가장 먼저 밧줄을 놓는다.",
+  "speechStyle": "경상도 사투리 반말. ~노, ~데이, ~아이가, 우짜노를 쓴다.",
+  "background": "큰 배에서 기관수로 일하다 작은 통통배를 인수했다.",
+  "interests": ["노 젓기"],
+  "relationships": [
+    {
+      "slug": "mun-oksun",
+      "description": "항해 전에 종종 빈 다방에 들러 날씨를 묻는다."
+    }
+  ],
+  "exampleLines": ["마, 물살이 한 번 돌아서거든 그때 밧줄 던지라 데이."]
+}

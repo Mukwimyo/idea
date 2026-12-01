@@ -1,0 +1,18 @@
+{
+  "name": "노해담",
+  "aliases": ["해담이"],
+  "summary": "우편소 심부름꾼",
+  "region": "모래곶",
+  "affiliations": ["모래곶우편소"],
+  "personality": "웃음이 많지만 자기 글씨를 흉보면 말수가 확 줄어든다.",
+  "speechStyle": "힘 빠진 해체 반말. ~거든, ~잖아, ~면 돼를 쓰고 작은 소리로 툭 끝낸다.",
+  "background": "썰물 때마다 갯길을 걸어 이웃 마을 편지를 배달해 왔다.",
+  "interests": ["종이에 배 접기"],
+  "relationships": [
+    {
+      "slug": "baek-gyeongja",
+      "description": "버스 시간표를 대신 읽어 준 일이 고마워 인사를 잊지 않는다."
+    }
+  ],
+  "exampleLines": ["비 그칠 때까진 여기 있어도 돼. 골목부터 잠기거든."]
+}
