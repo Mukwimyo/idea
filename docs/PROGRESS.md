@@ -48,7 +48,7 @@
 ## 사용자 확인 대기
 
 - (2026-12-01) **시스템 메모리 부족으로 백그라운드 작업 3개가 강제 종료됨**: CLOVA 14B 원본 다운로드(15GB/약 28GB), Kanana 원본 다운로드(8.8GB/약 16GB), 학습 데이터 3회 생성(76개에서 중단). (2026-12-02) 사용자 "이어서 진행해줘"로 Kanana 다운로드와 데이터 생성은 다시 했다. CLOVA 14B 다운로드도 12-02 12:49에 끝났다(가중치 12/12개, 약 55GB — fp32라 예상 28GB의 두 배. 16GB RAM PC에서 불러올 때 메모리에 주의). 다운로드는 같은 명령으로 이어 받는다: `HF_HOME=D:\DevTools\ml\hf-home D:\DevTools\ml\venv\Scripts\hf.exe download <모델>`
-- (2026-12-02) CLOVA 원본을 transformers 4비트로 띄워 봤으나 대사 1번에 95초, 이후 시간 초과로 평가 불가(MODEL_EVAL "원본 가중치 + transformers 4비트 시도"). 남은 길은 GGUF + NAVER llama.cpp(사용자 결정 대기). 학습(D-019)은 CLOVA 시험 때문에 시작 직후 멈춤 → `run-2026-12-02-r16.ps1`로 처음부터 다시
+- (2026-12-02) CLOVA 원본을 transformers 4비트로 띄워 봤으나 대사 1번에 95초, 이후 시간 초과로 평가 불가(MODEL_EVAL "원본 가중치 + transformers 4비트 시도"). 남은 길은 GGUF + NAVER llama.cpp. 사용자가 설치를 골랐다(2026-12-02). 포크(https://github.com/NAVER-Cloud-HyperCLOVA-X/llama.cpp, 배포 파일 없음)를 `D:\DevTools\llama.cpp-hcx`에 받았다. MSVC·CUDA는 C 드라이브에 깔리므로 w64devkit(gcc) + Vulkan SDK로 빌드할 계획. 설치 파일은 `D:\DevTools\downloads`(서명 확인됨)에 있으나, 실행이 자동 권한 검사에서 막혀 사용자 확인 대기. 학습(D-019)은 CLOVA 시험 때문에 시작 직후 멈춤 → `run-2026-12-02-r16.ps1`로 처음부터 다시
 - (2026-12-02) V3 Lite가 `powershell -ExecutionPolicy Bypass -File …` 실행을 악성코드(`MDP.Powershell`)로 차단한다. 백그라운드 실행·감시는 bash나 PowerShell 도구에서 직접 돌린다
 - (2026-12-01) CLOVA 시험은 다운로드가 끝나야 한다(`scripts/hf-serve.py ... --skip-reasoning` → `LLM_BASE_URL=http://127.0.0.1:8001/v1`로 평가). 라이선스: 출력 사용·상업 이용 가능, 단 "Powered by HyperCLOVA X" 표기, 출력으로 학습한 모델을 배포하면 이름 앞에 "HyperCLOVA X"
 - (2026-12-02) 학습 데이터 판정은 Claude가 마쳤다(D-019-D). 사용자가 다시 보려면 `<시각>.exclude-reasons.txt`를 보고 `<시각>.exclude`에서 번호를 빼거나 더한다
