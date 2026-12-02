@@ -33,16 +33,8 @@ parser.add_argument("--seed", type=int, default=7)
 parser.add_argument("--dry-run", action="store_true")
 args = parser.parse_args()
 
-HEADER = "<|start_header_id|>{role}<|end_header_id|>\n\n"
-EOT = "<|eot_id|>"
-
-
-def render_prompt(messages: list[dict]) -> str:
-    """cookieshake Q4 Ollama 템플릿과 같은 Llama 3 형식 (도구 없음)"""
-    text = "<|begin_of_text|>"
-    for message in messages:
-        text += HEADER.format(role=message["role"]) + message["content"] + EOT
-    return text + HEADER.format(role="assistant")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from llama3_format import EOT, render_prompt  # noqa: E402
 
 
 def load_examples() -> list[dict]:
@@ -142,7 +134,7 @@ trainer = Trainer(
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=args.accum,
         lr_scheduler_type="cosine",
-        warmup_ratio=0.05,
+        warmup_steps=0.05,  # transformers 5: 0~1 소수는 전체 스텝 대비 비율
         logging_steps=10,
         eval_strategy="epoch" if valid else "no",
         save_strategy="epoch",
