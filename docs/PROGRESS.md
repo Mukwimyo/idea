@@ -2,7 +2,7 @@
 
 세션을 새로 시작하면 이 파일과 `docs/DESIGN.md`를 먼저 읽는다. 작업 단위가 끝날 때마다 갱신한다.
 
-## 현재 (2026-11-30 기준)
+## 현재 (2026-12-02 기준)
 
 - 설계: D-001~D-013 확정, D-014(D-004 1단계 설계) 확정, D-015(D-004 2단계 기억) 확정(2026-11-30), D-016(관리자 GUI 1차) 확정(2026-11-30). 요구사항 R-001~R-005 확정, R-006(위키 연계) 보류
 - PR #1 (규칙·초기 설계 문서): 병합됨
@@ -23,7 +23,8 @@
 - PR #28 (D-016-A): 읽기 전용 관리자 API·로컬 서버(`npm run admin`, 127.0.0.1:5174), `listMessages` `afterId`, `ADMIN_PORT`. 테스트 236개. 실제 Supabase로 응답 확인. 메모: D-016-B의 Vite 프록시는 `changeOrigin: true`여야 Host 검사(403)를 통과한다
 - PR #29 (D-016-B): 관리자 페이지(인물 목록·프로필·관계도·대화방 지켜보기)와 시스템·라이트·다크 테마. 테스트 249개. `npm run build` 후 `npm run admin` → http://127.0.0.1:5174
 
-- **D-019 파인튜닝 준비** (2026-12-01): 학습 세계 3개·데이터 생성기(`scripts/finetune-data.ts`)·학습 스크립트(`scripts/finetune/train.py`)·시험 서버(`scripts/hf-serve.py`). 학습 환경 `D:\DevTools\mlenv`(PyTorch 2.11 cu128, transformers 5.24, peft, bitsandbytes). 3060 PC `data/finetune/`에 예시 337개(1회 247 + 중단된 3회분 76 + 시험 14). 사람 확인 전
+- **D-019 파인튜닝 준비** (2026-12-01): 학습 세계 3개·데이터 생성기(`scripts/finetune-data.ts`)·학습 스크립트(`scripts/finetune/train.py`)·시험 서버(`scripts/hf-serve.py`). 학습 환경 `D:\DevTools\ml\venv`(PyTorch 2.11 cu128, transformers 5.24, peft, bitsandbytes)
+- **D-019-D 학습 데이터 판정** (2026-12-02): 12-02에 `--runs 2`로 497개 추가 생성 → 3060 PC `data/finetune/` 5개 파일 875개. 사용자 요청으로 Claude가 사람 확인을 대신해 **491개 사용**, 384개 제외(`<시각>.exclude`, 사유는 `<시각>.exclude-reasons.txt`). 자동 거르기를 통과한 것 중에도 비밀 누설·"하오," 같은 말투 표지 낱말·지시문 섞임·3인칭 해설이 많았다. 결과와 후속 제안은 DESIGN D-019 "학습 데이터 판정 결과". Kanana 원본 가중치도 다시 받음(16GB)
 
 ## 다음 작업
 
@@ -46,9 +47,11 @@
 
 ## 사용자 확인 대기
 
-- (2026-12-01) **시스템 메모리 부족으로 백그라운드 작업 3개가 강제 종료됨**: CLOVA 14B 원본 다운로드(15GB/약 28GB), Kanana 원본 다운로드(8.8GB/약 16GB), 학습 데이터 3회 생성(76개에서 중단). Claude Code가 메모리 부족 시 멈춘 것이라 자동으로 다시 시작하지 않았다. 다시 시작할지 사용자 확인 필요. 다운로드는 같은 명령으로 이어 받는다: `HF_HOME=D:\DevTools\ml\hf-home D:\DevTools\mlenv\Scripts\hf.exe download <모델>`
+- (2026-12-01) **시스템 메모리 부족으로 백그라운드 작업 3개가 강제 종료됨**: CLOVA 14B 원본 다운로드(15GB/약 28GB), Kanana 원본 다운로드(8.8GB/약 16GB), 학습 데이터 3회 생성(76개에서 중단). (2026-12-02) 사용자 "이어서 진행해줘"로 Kanana 다운로드와 데이터 생성은 다시 했다. **CLOVA 14B 다운로드는 아직 재개하지 않음.** 다운로드는 같은 명령으로 이어 받는다: `HF_HOME=D:\DevTools\ml\hf-home D:\DevTools\ml\venv\Scripts\hf.exe download <모델>`
 - (2026-12-01) CLOVA 시험은 다운로드가 끝나야 한다(`scripts/hf-serve.py ... --skip-reasoning` → `LLM_BASE_URL=http://127.0.0.1:8001/v1`로 평가). 라이선스: 출력 사용·상업 이용 가능, 단 "Powered by HyperCLOVA X" 표기, 출력으로 학습한 모델을 배포하면 이름 앞에 "HyperCLOVA X"
-- (2026-12-01) 학습 데이터 사람 확인: `data/finetune/<시각>.md`에서 뺄 예시 번호를 `<시각>.exclude`에 적는다
+- (2026-12-02) 학습 데이터 판정은 Claude가 마쳤다(D-019-D). 사용자가 다시 보려면 `<시각>.exclude-reasons.txt`를 보고 `<시각>.exclude`에서 번호를 빼거나 더한다
+- (2026-12-02) D-019-D 후속 제안 3가지(자동 거르기 보강, 현탁·진이룸 비밀 장면 재생성, 491개로 첫 학습) 중 무엇을 할지 사용자 결정 대기
+- (2026-12-02) 3060 PC 재부팅 뒤 Ollama 문제(모델 0개)가 또 나왔다. 기존 프로세스 종료는 권한에서 거부돼 `OLLAMA_MODELS=D:\Ollama\models OLLAMA_HOST=127.0.0.1:11435`로 두 번째 서버를 띄워 생성했다. 사용자가 Ollama 앱을 껐다 켜거나 종료를 허용해야 11434가 정상화된다
 
 
 
