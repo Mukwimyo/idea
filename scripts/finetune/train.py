@@ -142,7 +142,9 @@ trainer = Trainer(
         save_steps=args.save_steps,
         save_total_limit=2,
         bf16=True,
-        optim="paged_adamw_8bit",
+        # paged는 VRAM이 모자라면 옵티마이저 상태를 시스템 RAM으로 내보낸다. LoRA 상태는 작아서 필요 없고,
+        # 16GB RAM PC에서 체크포인트 저장 중 PC가 멈춘 일이 있었다(2026-12-02)
+        optim="adamw_8bit",
         report_to=[],
         seed=args.seed,
     ),
@@ -150,10 +152,18 @@ trainer = Trainer(
     eval_dataset=Dataset.from_list(valid) if valid else None,
     data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
 )
-resume = any(Path(args.out).glob("checkpoint-*"))
+# 저장 도중 멈추면 trainer_state.json이 없거나 optimizer.pt가 0바이트인 체크포인트가 남는다. 다 쓴 것만 쓴다
+complete = [
+    path
+    for path in Path(args.out).glob("checkpoint-*")
+    if (path / "trainer_state.json").is_file()
+    and (path / "optimizer.pt").is_file()
+    and (path / "optimizer.pt").stat().st_size > 0
+]
+resume = str(max(complete, key=lambda path: int(path.name.split("-")[-1]))) if complete else None
 if resume:
-    print(f"이어 하기: {args.out}의 마지막 체크포인트", flush=True)
-trainer.train(resume_from_checkpoint=resume or None)
+    print(f"이어 하기: {resume}", flush=True)
+trainer.train(resume_from_checkpoint=resume)
 model.save_pretrained(args.out)
 tokenizer.save_pretrained(args.out)
 print(f"어댑터 저장: {args.out}")
