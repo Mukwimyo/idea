@@ -30,6 +30,7 @@ parser.add_argument("--accum", type=int, default=8)
 parser.add_argument("--holdout", type=float, default=0.05, help="검증용으로 떼어 둘 비율")
 parser.add_argument("--exclude", action="append", default=[], help="뺄 예시 번호 파일. 데이터와 같은 이름에 .exclude(예: data/finetune/<시각>.exclude), 한 줄에 Markdown 예시 번호 하나")
 parser.add_argument("--seed", type=int, default=7)
+parser.add_argument("--save-steps", type=int, default=20, help="체크포인트 저장 간격(스텝). 중단되면 --out의 마지막 체크포인트에서 이어 한다")
 parser.add_argument("--dry-run", action="store_true")
 args = parser.parse_args()
 
@@ -137,7 +138,8 @@ trainer = Trainer(
         warmup_steps=0.05,  # transformers 5: 0~1 소수는 전체 스텝 대비 비율
         logging_steps=10,
         eval_strategy="epoch" if valid else "no",
-        save_strategy="epoch",
+        save_strategy="steps",
+        save_steps=args.save_steps,
         save_total_limit=2,
         bf16=True,
         optim="paged_adamw_8bit",
@@ -148,7 +150,10 @@ trainer = Trainer(
     eval_dataset=Dataset.from_list(valid) if valid else None,
     data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
 )
-trainer.train()
+resume = any(Path(args.out).glob("checkpoint-*"))
+if resume:
+    print(f"이어 하기: {args.out}의 마지막 체크포인트", flush=True)
+trainer.train(resume_from_checkpoint=resume or None)
 model.save_pretrained(args.out)
 tokenizer.save_pretrained(args.out)
 print(f"어댑터 저장: {args.out}")
