@@ -2,6 +2,18 @@
 
 세션을 새로 시작하면 이 파일과 `docs/DESIGN.md`를 먼저 읽는다. 작업 단위가 끝날 때마다 갱신한다.
 
+## 재설계 진행 중 (2026-12-03) — 여기부터 읽는다
+
+- **방향 전환**: 사용자가 개발 배경을 설명하고(친구와 1:1 역극에 NPC 한두 명 + 자기 캐릭터 대리 + 확실한 설정 + 자아를 찾는 시뮬레이션·이벤트) 처음부터 다시 설계하기로 했다. 결정과 근거는 DESIGN **D-020**
+- **모델 결정(D-020)**: 클라우드 API(종량제), 비중별로 엑스트라는 Haiku, 대리·주요 NPC는 Sonnet. Kanana는 오프라인 예비. 8GB 기준(D-002) 폐기. D-018·D-019(Kanana 끌어올리기·LoRA 학습) **중단** — 학습 재시작 안 함
+- **CLOVA(HyperCLOVA X SEED 14B)**: NAVER llama.cpp(Vulkan)로 평가까지 했으나 사용자 "클로바는 못 쓰니까 버리고"로 제외(MODEL_EVAL "GGUF + NAVER llama.cpp 평가")
+- **실제 역극 분석(D-020)**: 메신저형, 짧은 줄 연달아, 괄호 행동, 침묵 줄, 엑스트라는 "." 캐릭터로 즉석 연기, 방마다 세계선이 다름 → 지금 NPC 출력 형식(한 덩어리, 해설 금지)은 바꿔야 한다
+- **사용자 답 대기** (D-020 후속 제안): 시뮬레이션 네 층(정사·방별 경험·성찰·막간극/사건 제안), 만드는 순서(①연동+엑스트라부터), 기억 범위(방별 vs 이데아 공유), 성찰 변화 승인 여부, 차례 방식 실험(엘르=사람, 엑스트라=Sonnet) 진행 여부
+- **Supabase 커넥터**: 2026-12-03 역극 앱 조직(IDEA, `tngszaqvvcjdxntrtlvv`)으로 다시 연결해서 지금은 **IDEA WIKI가 안 보인다**. 위키(`npc` 스키마·`public.pages`)를 읽으려면 사용자가 커넥터를 IDEA WIKI 조직으로 바꿔야 한다. 커넥터는 조직 하나만 고를 수 있는 것으로 보인다
+- 역극 앱 DB는 연동 프로젝트라 **읽기만** 한다(AGENTS.md). 메시지 내용은 사용자가 허락한 방만 읽는다
+- 로컬 시험 자료(저장소 밖 `data/`): `data/idea-fixtures/`(위슬리·나타샤 인물, 지식, 에스타시온 엑스트라 10명)
+- 3060 PC 도구(유지): `D:\DevTools\llama.cpp-hcx`(NAVER llama.cpp 빌드), `D:\DevTools\VulkanSDK`, `D:\DevTools\w64devkit`. CLOVA를 버렸으므로 지워도 된다(사용자 판단)
+
 ## 현재 (2026-12-02 기준)
 
 - 설계: D-001~D-013 확정, D-014(D-004 1단계 설계) 확정, D-015(D-004 2단계 기억) 확정(2026-11-30), D-016(관리자 GUI 1차) 확정(2026-11-30). 요구사항 R-001~R-005 확정, R-006(위키 연계) 보류
@@ -47,9 +59,12 @@
 
 ## 사용자 확인 대기
 
-- (2026-12-01) **시스템 메모리 부족으로 백그라운드 작업 3개가 강제 종료됨**: CLOVA 14B 원본 다운로드(15GB/약 28GB), Kanana 원본 다운로드(8.8GB/약 16GB), 학습 데이터 3회 생성(76개에서 중단). (2026-12-02) 사용자 "이어서 진행해줘"로 Kanana 다운로드와 데이터 생성은 다시 했다. **CLOVA 14B 다운로드는 아직 재개하지 않음.** 다운로드는 같은 명령으로 이어 받는다: `HF_HOME=D:\DevTools\ml\hf-home D:\DevTools\ml\venv\Scripts\hf.exe download <모델>`
+- (2026-12-01) **시스템 메모리 부족으로 백그라운드 작업 3개가 강제 종료됨**: CLOVA 14B 원본 다운로드(15GB/약 28GB), Kanana 원본 다운로드(8.8GB/약 16GB), 학습 데이터 3회 생성(76개에서 중단). (2026-12-02) 사용자 "이어서 진행해줘"로 Kanana 다운로드와 데이터 생성은 다시 했다. CLOVA 14B 다운로드도 12-02 12:49에 끝났다(가중치 12/12개, 약 55GB — fp32라 예상 28GB의 두 배. 16GB RAM PC에서 불러올 때 메모리에 주의). 다운로드는 같은 명령으로 이어 받는다: `HF_HOME=D:\DevTools\ml\hf-home D:\DevTools\ml\venv\Scripts\hf.exe download <모델>`
+- (2026-12-02) CLOVA 원본을 transformers 4비트로 띄워 봤으나 대사 1번에 95초, 이후 시간 초과로 평가 불가(MODEL_EVAL "원본 가중치 + transformers 4비트 시도"). 남은 길은 GGUF + NAVER llama.cpp. 사용자가 설치를 골랐다(2026-12-02). 포크(https://github.com/NAVER-Cloud-HyperCLOVA-X/llama.cpp, 배포 파일 없음)를 `D:\DevTools\llama.cpp-hcx`에 받았다. MSVC·CUDA는 C 드라이브에 깔리므로 w64devkit(gcc) + Vulkan SDK로 빌드할 계획. 사용자 확인 뒤 설치·빌드했고(Vulkan SDK는 사용자가 관리자 권한으로 `D:\DevTools\VulkanSDK`에 설치), A~R 2회 평가를 마쳤다 — MODEL_EVAL "GGUF + NAVER llama.cpp 평가". 결론(Claude): 1:1은 CLOVA가 낫고 NPC끼리 긴 대화는 반복 고리, 느리고 8GB에 안 올라감 → Kanana 유지 권장, 사용자 결정 대기. 학습(D-019)은 CLOVA 시험 때문에 시작 직후 멈춤 → `run-2026-12-02-r16.ps1`로 처음부터 다시
+- (2026-12-02) V3 Lite가 `powershell -ExecutionPolicy Bypass -File …` 실행을 악성코드(`MDP.Powershell`)로 차단한다. 백그라운드 실행·감시는 bash나 PowerShell 도구에서 직접 돌린다
 - (2026-12-01) CLOVA 시험은 다운로드가 끝나야 한다(`scripts/hf-serve.py ... --skip-reasoning` → `LLM_BASE_URL=http://127.0.0.1:8001/v1`로 평가). 라이선스: 출력 사용·상업 이용 가능, 단 "Powered by HyperCLOVA X" 표기, 출력으로 학습한 모델을 배포하면 이름 앞에 "HyperCLOVA X"
 - (2026-12-02) 학습 데이터 판정은 Claude가 마쳤다(D-019-D). 사용자가 다시 보려면 `<시각>.exclude-reasons.txt`를 보고 `<시각>.exclude`에서 번호를 빼거나 더한다
+- (2026-12-02) **첫 학습(`data/finetune/lora/2026-12-02-r16`) 중 PC가 멈춤** (1차: 57/118스텝 강제 종료, 2차: 20스텝 체크포인트 저장 도중 PC 멈춤 → `optimizer.pt` 0바이트라 `broken-checkpoint-20`으로 옮김). 조치: 옵티마이저를 `paged_adamw_8bit` → `adamw_8bit`(RAM으로 내보내지 않음), 이어 하기는 다 쓴 체크포인트만 쓴다. 다시 하려면 `data/finetune/lora/run-2026-12-02-r16.ps1` 실행(처음부터). 또 멈추면 `--max-len`을 줄이거나 다른 프로그램을 끄고 돌린다
 - (2026-12-02) D-019-D 후속 제안 3가지(자동 거르기 보강, 현탁·진이룸 비밀 장면 재생성, 491개로 첫 학습) 중 무엇을 할지 사용자 결정 대기
 - (2026-12-02) 3060 PC 재부팅 뒤 Ollama 문제(모델 0개)가 또 나왔다. 기존 프로세스 종료는 권한에서 거부돼 `OLLAMA_MODELS=D:\Ollama\models OLLAMA_HOST=127.0.0.1:11435`로 두 번째 서버를 띄워 생성했다. 사용자가 Ollama 앱을 껐다 켜거나 종료를 허용해야 11434가 정상화된다
 

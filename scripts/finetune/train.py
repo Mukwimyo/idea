@@ -30,19 +30,12 @@ parser.add_argument("--accum", type=int, default=8)
 parser.add_argument("--holdout", type=float, default=0.05, help="검증용으로 떼어 둘 비율")
 parser.add_argument("--exclude", action="append", default=[], help="뺄 예시 번호 파일. 데이터와 같은 이름에 .exclude(예: data/finetune/<시각>.exclude), 한 줄에 Markdown 예시 번호 하나")
 parser.add_argument("--seed", type=int, default=7)
+parser.add_argument("--save-steps", type=int, default=20, help="체크포인트 저장 간격(스텝). 중단되면 --out의 마지막 체크포인트에서 이어 한다")
 parser.add_argument("--dry-run", action="store_true")
 args = parser.parse_args()
 
-HEADER = "<|start_header_id|>{role}<|end_header_id|>\n\n"
-EOT = "<|eot_id|>"
-
-
-def render_prompt(messages: list[dict]) -> str:
-    """cookieshake Q4 Ollama 템플릿과 같은 Llama 3 형식 (도구 없음)"""
-    text = "<|begin_of_text|>"
-    for message in messages:
-        text += HEADER.format(role=message["role"]) + message["content"] + EOT
-    return text + HEADER.format(role="assistant")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from llama3_format import EOT, render_prompt  # noqa: E402
 
 
 def load_examples() -> list[dict]:
@@ -142,13 +135,16 @@ trainer = Trainer(
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=args.accum,
         lr_scheduler_type="cosine",
-        warmup_ratio=0.05,
+        warmup_steps=0.05,  # transformers 5: 0~1 소수는 전체 스텝 대비 비율
         logging_steps=10,
         eval_strategy="epoch" if valid else "no",
-        save_strategy="epoch",
+        save_strategy="steps",
+        save_steps=args.save_steps,
         save_total_limit=2,
         bf16=True,
-        optim="paged_adamw_8bit",
+        # paged는 VRAM이 모자라면 옵티마이저 상태를 시스템 RAM으로 내보낸다. LoRA 상태는 작아서 필요 없고,
+        # 16GB RAM PC에서 체크포인트 저장 중 PC가 멈춘 일이 있었다(2026-12-02)
+        optim="adamw_8bit",
         report_to=[],
         seed=args.seed,
     ),
@@ -156,7 +152,18 @@ trainer = Trainer(
     eval_dataset=Dataset.from_list(valid) if valid else None,
     data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
 )
-trainer.train()
+# 저장 도중 멈추면 trainer_state.json이 없거나 optimizer.pt가 0바이트인 체크포인트가 남는다. 다 쓴 것만 쓴다
+complete = [
+    path
+    for path in Path(args.out).glob("checkpoint-*")
+    if (path / "trainer_state.json").is_file()
+    and (path / "optimizer.pt").is_file()
+    and (path / "optimizer.pt").stat().st_size > 0
+]
+resume = str(max(complete, key=lambda path: int(path.name.split("-")[-1]))) if complete else None
+if resume:
+    print(f"이어 하기: {resume}", flush=True)
+trainer.train(resume_from_checkpoint=resume)
 model.save_pretrained(args.out)
 tokenizer.save_pretrained(args.out)
 print(f"어댑터 저장: {args.out}")
