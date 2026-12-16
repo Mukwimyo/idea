@@ -1266,6 +1266,16 @@ RPC 인자 판(5개/6개)은 구현할 때 운영 DB에서 확인하고, 둘 다
 
 순서: A → (B, C 병렬 가능) → D. 각 단위는 `npm run typecheck`·`build`·`test`·`lint`·`format:check` 통과가 완료 기준.
 
+#### D-026-A 구현 메모 (2026-12-16)
+
+Codex가 메모리 부족과 공용 브로커 대기로 시작하지 못해 Claude가 직접 구현했다. 설계와 다르게 한 점:
+
+- 인물 설정 칸 이름은 기존 칸(`speechStyle`, `exampleLines`)처럼 camelCase로 썼다: `revealStages`. `voice`는 기존 `speechStyle`(말투 설명)과 같아서 따로 두지 않았다
+- `traits`에 모르는 키가 있으면 거부한다(오타 방지)
+- 줄 번호에 생성 기록이 있어야 한다는 규칙은 DB 제약이 아니라 저장소 코드에서 검사한다. 첫 줄이 지워지면 생성 기록이 함께 지워져 나머지 줄의 `generation_id`가 null이 되기 때문이다
+- `save_generated_turn`은 첫 줄을 넣은 뒤 생성 기록을 만들고 첫 줄에 `generation_id`·`line_index` 0을 채운다. 두 번째 줄부터는 `add_message`에 `generation_id`·`line_index`를 넘긴다
+- 동기화 위치는 `advanceSyncedSequence(방, 기대값, 새 값)`로 기대값이 맞을 때만 옮긴다(동시에 두 번 복사하지 않게)
+
 #### 9. 사용자가 할 일 (구현 뒤 실제 연결할 때)
 
 1. 앱에서 봇 계정 가입(일반 가입, 이메일·비밀번호) → `.env`에 넣기

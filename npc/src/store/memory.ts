@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { MemoryProgressError } from '../memory/types.js';
 import type { Memory, MemoryProgress, SaveMemories } from '../memory/types.js';
-import type { PersonaProfile } from '../persona/types.js';
-import { validatePersonaProfile } from '../persona/validate.js';
+import type { PersonaProfile, SceneState } from '../persona/types.js';
+import { validatePersonaProfile, validateSceneState } from '../persona/validate.js';
+import { ratingCauses } from './types.js';
 import type {
+  AppCharacter,
+  Directive,
   DialogueParticipant,
   GeneratedTurn,
   Generation,
@@ -11,9 +14,12 @@ import type {
   Message,
   MessageId,
   NewKnowledgeItem,
+  NewDirective,
   NewMessage,
   NewRating,
+  NewWorld,
   NpcStore,
+  ParticipantAppLink,
   ParticipantIdentity,
   Persona,
   PersonaVersion,
@@ -22,7 +28,11 @@ import type {
   Room,
   RoomParticipant,
   SavedTurn,
+  World,
+  WorldPatch,
 } from './types.js';
+
+const slugPattern = /^[a-z0-9][a-z0-9_-]*$/;
 
 export class MemoryStore implements NpcStore {
   readonly #personas = new Map<string, Persona>();
@@ -39,6 +49,9 @@ export class MemoryStore implements NpcStore {
   readonly #ratings = new Map<MessageId, Rating[]>();
   readonly #memories = new Map<string, Memory>();
   readonly #memoryProgress = new Map<string, MemoryProgress>();
+  readonly #worlds = new Map<string, World>();
+  readonly #appCharacters = new Map<string, AppCharacter>();
+  readonly #directives = new Map<string, Directive>();
   #nextMessageId = 1n;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -55,6 +68,7 @@ export class MemoryStore implements NpcStore {
       id: randomUUID(),
       slug,
       current_version_id: null,
+      world_id: null,
       created_at: createdAt,
       archived_at: null,
     };
@@ -84,7 +98,8 @@ export class MemoryStore implements NpcStore {
   }
 
   async addKnowledgeItem(input: NewKnowledgeItem): Promise<KnowledgeItem> {
-    const { scope = [], starts_at = null, ends_at = null } = input;
+    const { scope = [], starts_at = null, ends_at = null, world_id = null } = input;
+    if (world_id !== null) this.#requireWorld(world_id);
     if (
       !input.title ||
       !['fact', 'event'].includes(input.kind) ||
@@ -107,6 +122,7 @@ export class MemoryStore implements NpcStore {
       scope: [...scope],
       starts_at,
       ends_at,
+      world_id,
       id: randomUUID(),
       created_at: this.now().toISOString(),
     };
@@ -124,6 +140,9 @@ export class MemoryStore implements NpcStore {
       id: randomUUID(),
       title,
       setting,
+      world_id: null,
+      app_room_id: null,
+      last_synced_sequence: 0n,
       created_at: this.now().toISOString(),
       closed_at: null,
     };
@@ -140,7 +159,11 @@ export class MemoryStore implements NpcStore {
     return structuredClone([...this.#rooms.values()]);
   }
 
-  async addParticipant(roomId: string, identity: ParticipantIdentity): Promise<RoomParticipant> {
+  async addParticipant(
+    roomId: string,
+    identity: ParticipantIdentity,
+    app: ParticipantAppLink = {},
+  ): Promise<RoomParticipant> {
     this.#requireOpenRoom(roomId);
     if (identity.persona_id === null ? !identity.user_name : identity.user_name !== null) {
       throw new Error('참여자에는 인물 ID 또는 사용자 이름 중 하나를 지정해야 합니다.');
@@ -152,6 +175,9 @@ export class MemoryStore implements NpcStore {
       ...identity,
       id: randomUUID(),
       room_id: roomId,
+      app_user_id: app.app_user_id ?? null,
+      app_character_id: app.app_character_id ?? null,
+      scene_state: {},
       joined_at: this.now().toISOString(),
       left_at: null,
     };
@@ -183,6 +209,7 @@ export class MemoryStore implements NpcStore {
 
   async addMessage(input: NewMessage): Promise<Message> {
     this.#requireMessageAuthor(input);
+    this.#validateMessageLinks(input);
     const message = this.#newMessage(input, this.now().toISOString());
     this.#insertMessage(message);
     return structuredClone(message);
@@ -201,6 +228,7 @@ export class MemoryStore implements NpcStore {
   async saveGeneratedTurn(input: GeneratedTurn): Promise<SavedTurn> {
     const { message: newMessage, generation: details } = input;
     const participant = this.#requireMessageAuthor(newMessage);
+    this.#validateMessageLinks(newMessage);
     const roomId = newMessage.room_id;
     if ((this.#roomMessages.get(roomId)?.at(-1)?.id ?? null) !== input.expectedLastMessageId) {
       throw new Error('생성 중 새 발화가 추가되었습니다. 현재 대화를 기준으로 다시 진행해 주세요.');
@@ -221,10 +249,17 @@ export class MemoryStore implements NpcStore {
       id: randomUUID(),
       created_at: createdAt,
     };
-    const message = this.#newMessage(newMessage, createdAt);
+    const generationId = randomUUID();
+    const message = this.#newMessage(
+      { ...newMessage, generation_id: generationId, line_index: 0 },
+      createdAt,
+    );
     const generation: Generation = {
       ...structuredClone(details),
-      id: randomUUID(),
+      prompt_version: details.prompt_version ?? '',
+      scene_note: details.scene_note ?? null,
+      planned_lines: details.planned_lines ?? null,
+      id: generationId,
       message_id: message.id,
       prompt_snapshot_id: snapshot.id,
       created_at: createdAt,
@@ -308,6 +343,202 @@ export class MemoryStore implements NpcStore {
     if (row) row.archived_at ??= this.now().toISOString();
   }
 
+  async createWorld(input: NewWorld): Promise<World> {
+    if (!slugPattern.test(input.slug)) {
+      throw new Error(
+        '세계관 slug는 소문자 영문 또는 숫자로 시작하고 소문자 영문, 숫자, _, -만 써야 합니다.',
+      );
+    }
+    if (!input.name) throw new Error('세계관 이름을 입력해야 합니다.');
+    if ([...this.#worlds.values()].some((world) => world.slug === input.slug)) {
+      throw new Error('같은 slug의 세계관이 이미 있습니다.');
+    }
+    const world: World = {
+      id: randomUUID(),
+      slug: input.slug,
+      name: input.name,
+      description: input.description ?? '',
+      wiki_source: input.wiki_source ?? null,
+      created_at: this.now().toISOString(),
+    };
+    this.#worlds.set(world.id, world);
+    return structuredClone(world);
+  }
+
+  async listWorlds(): Promise<World[]> {
+    return structuredClone([...this.#worlds.values()]);
+  }
+
+  async updateWorld(id: string, patch: WorldPatch): Promise<World> {
+    const world = this.#requireWorld(id);
+    if (patch.name !== undefined && !patch.name) throw new Error('세계관 이름을 입력해야 합니다.');
+    Object.assign(world, structuredClone(patch));
+    return structuredClone(world);
+  }
+
+  async setPersonaWorld(personaId: string, worldId: string | null): Promise<Persona> {
+    const persona = this.#personas.get(personaId);
+    if (!persona) throw new Error('인물을 찾을 수 없습니다.');
+    if (worldId !== null) this.#requireWorld(worldId);
+    persona.world_id = worldId;
+    return structuredClone(persona);
+  }
+
+  async setKnowledgeWorld(itemId: string, worldId: string | null): Promise<KnowledgeItem> {
+    const item = this.#knowledge.find((row) => row.id === itemId);
+    if (!item) throw new Error('지식을 찾을 수 없습니다.');
+    if (worldId !== null) this.#requireWorld(worldId);
+    item.world_id = worldId;
+    return structuredClone(item);
+  }
+
+  async setRoomWorld(roomId: string, worldId: string | null): Promise<Room> {
+    const room = this.#requireRoom(roomId);
+    if (worldId !== null) this.#requireWorld(worldId);
+    room.world_id = worldId;
+    return structuredClone(room);
+  }
+
+  async linkAppRoom(roomId: string, appRoomId: string | null): Promise<Room> {
+    const room = this.#requireRoom(roomId);
+    if (
+      appRoomId !== null &&
+      [...this.#rooms.values()].some((row) => row.id !== roomId && row.app_room_id === appRoomId)
+    ) {
+      throw new Error('이 앱 방은 이미 다른 대화방에 연결되어 있습니다.');
+    }
+    room.app_room_id = appRoomId;
+    return structuredClone(room);
+  }
+
+  async getRoomByAppRoomId(appRoomId: string): Promise<Room | undefined> {
+    return structuredClone([...this.#rooms.values()].find((row) => row.app_room_id === appRoomId));
+  }
+
+  async advanceSyncedSequence(roomId: string, expected: bigint, next: bigint): Promise<Room> {
+    const room = this.#requireRoom(roomId);
+    if (next <= expected) throw new Error('동기화 위치는 앞으로만 옮길 수 있습니다.');
+    if (room.last_synced_sequence !== expected) {
+      throw new Error('다른 작업이 먼저 동기화했습니다. 다시 읽고 진행해 주세요.');
+    }
+    room.last_synced_sequence = next;
+    return structuredClone(room);
+  }
+
+  async updateSceneState(
+    roomId: string,
+    participantId: string,
+    state: SceneState,
+  ): Promise<RoomParticipant> {
+    const participant = this.#requireParticipant(roomId, participantId);
+    participant.scene_state = validateSceneState(state);
+    return structuredClone(participant);
+  }
+
+  async getMessageByAppMessageId(appMessageId: string): Promise<Message | undefined> {
+    return structuredClone(
+      [...this.#messages.values()].find((row) => row.app_message_id === appMessageId),
+    );
+  }
+
+  async listGenerationLines(generationId: string): Promise<Message[]> {
+    return structuredClone(
+      [...this.#messages.values()]
+        .filter((row) => row.generation_id === generationId)
+        .sort((a, b) => (a.line_index ?? 0) - (b.line_index ?? 0)),
+    );
+  }
+
+  async linkAppCharacter(personaId: string, appCharacterId: string): Promise<AppCharacter> {
+    if (!this.#personas.has(personaId)) throw new Error('인물을 찾을 수 없습니다.');
+    const taken = [...this.#appCharacters.values()].find(
+      (row) => row.app_character_id === appCharacterId && row.persona_id !== personaId,
+    );
+    if (taken) throw new Error('이 앱 캐릭터는 이미 다른 인물에 연결되어 있습니다.');
+    const link: AppCharacter = {
+      persona_id: personaId,
+      app_character_id: appCharacterId,
+      created_at: this.#appCharacters.get(personaId)?.created_at ?? this.now().toISOString(),
+    };
+    this.#appCharacters.set(personaId, link);
+    return structuredClone(link);
+  }
+
+  async listAppCharacters(): Promise<AppCharacter[]> {
+    return structuredClone([...this.#appCharacters.values()]);
+  }
+
+  async addDirective(input: NewDirective): Promise<Directive> {
+    this.#requireRoom(input.room_id);
+    if (!input.author || !input.content) throw new Error('지시한 사람과 내용을 입력해야 합니다.');
+    const personaId = input.persona_id ?? null;
+    if (personaId !== null && !this.#personas.has(personaId)) {
+      throw new Error('인물을 찾을 수 없습니다.');
+    }
+    const directive: Directive = {
+      id: randomUUID(),
+      room_id: input.room_id,
+      persona_id: personaId,
+      author: input.author,
+      content: input.content,
+      created_at: this.now().toISOString(),
+      resolved_at: null,
+    };
+    this.#directives.set(directive.id, directive);
+    return structuredClone(directive);
+  }
+
+  async listDirectives(
+    roomId: string,
+    { includeResolved = false }: { includeResolved?: boolean } = {},
+  ): Promise<Directive[]> {
+    return structuredClone(
+      [...this.#directives.values()].filter(
+        (row) => row.room_id === roomId && (includeResolved || row.resolved_at === null),
+      ),
+    );
+  }
+
+  async resolveDirective(id: string): Promise<Directive> {
+    const directive = this.#directives.get(id);
+    if (!directive) throw new Error('지시를 찾을 수 없습니다.');
+    directive.resolved_at ??= this.now().toISOString();
+    return structuredClone(directive);
+  }
+
+  #requireRoom(roomId: string): Room {
+    const room = this.#rooms.get(roomId);
+    if (!room) throw new Error('대화방을 찾을 수 없습니다.');
+    return room;
+  }
+
+  #requireWorld(worldId: string): World {
+    const world = this.#worlds.get(worldId);
+    if (!world) throw new Error('세계관을 찾을 수 없습니다.');
+    return world;
+  }
+
+  #validateMessageLinks(input: NewMessage): void {
+    if (
+      input.app_message_id != null &&
+      [...this.#messages.values()].some((row) => row.app_message_id === input.app_message_id)
+    ) {
+      throw new Error('이미 복사한 앱 메시지입니다.');
+    }
+    if (input.line_index != null) {
+      if (!Number.isInteger(input.line_index) || input.line_index < 0) {
+        throw new Error('줄 번호는 0 이상 정수여야 합니다.');
+      }
+      if (input.generation_id == null) throw new Error('줄 번호에는 생성 기록이 있어야 합니다.');
+    }
+    if (
+      input.generation_id != null &&
+      ![...this.#generations.values()].some((row) => row.id === input.generation_id)
+    ) {
+      throw new Error('생성 기록을 찾을 수 없습니다.');
+    }
+  }
+
   #requireOpenRoom(roomId: string): void {
     const room = this.#rooms.get(roomId);
     if (!room) throw new Error('대화방을 찾을 수 없습니다.');
@@ -330,7 +561,17 @@ export class MemoryStore implements NpcStore {
   }
 
   #newMessage(input: NewMessage, createdAt: string): Message {
-    return { ...input, id: this.#nextMessageId, created_at: createdAt };
+    return {
+      room_id: input.room_id,
+      participant_id: input.participant_id,
+      content: input.content,
+      app_message_id: input.app_message_id ?? null,
+      app_sequence_no: input.app_sequence_no ?? null,
+      generation_id: input.generation_id ?? null,
+      line_index: input.line_index ?? null,
+      id: this.#nextMessageId,
+      created_at: createdAt,
+    };
   }
 
   #insertMessage(message: Message): void {
@@ -357,6 +598,17 @@ export class MemoryStore implements NpcStore {
     if (input.verdict !== 'good' && input.verdict !== 'bad') {
       throw new Error('평가는 good 또는 bad여야 합니다.');
     }
-    return { ...input, reason: input.reason ?? '', id: randomUUID(), created_at: createdAt };
+    if (input.cause != null && !ratingCauses.includes(input.cause)) {
+      throw new Error('평가 원인은 format, habit, persona, fact, flow 중 하나여야 합니다.');
+    }
+    return {
+      message_id: input.message_id,
+      verdict: input.verdict,
+      reason: input.reason ?? '',
+      rater: input.rater ?? '',
+      cause: input.cause ?? null,
+      id: randomUUID(),
+      created_at: createdAt,
+    };
   }
 }

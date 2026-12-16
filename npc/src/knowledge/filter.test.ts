@@ -13,6 +13,7 @@ function item(id: string, changes: Partial<KnowledgeItem> = {}): KnowledgeItem {
     kind: 'fact',
     visibility: 'public',
     scope: [],
+    world_id: null,
     starts_at: null,
     ends_at: null,
     created_at: '2026-11-29T12:00:00Z',

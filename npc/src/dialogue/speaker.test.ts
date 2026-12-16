@@ -13,6 +13,9 @@ function npc(id: string, name: string, aliases: string[] = []): NpcParticipant {
     left_at: null,
     persona_id: id,
     user_name: null,
+    app_user_id: null,
+    app_character_id: null,
+    scene_state: {},
     persona: {
       slug: `npc-${id}`,
       version: {
@@ -36,7 +39,17 @@ function npc(id: string, name: string, aliases: string[] = []): NpcParticipant {
 }
 
 function message(id: bigint, participant: string, content = '안녕'): Message {
-  return { id, room_id: 'room', participant_id: participant, content, created_at: time };
+  return {
+    id,
+    room_id: 'room',
+    participant_id: participant,
+    content,
+    app_message_id: null,
+    app_sequence_no: null,
+    generation_id: null,
+    line_index: null,
+    created_at: time,
+  };
 }
 
 const hejin = npc('a', '해진', ['선생님']);
