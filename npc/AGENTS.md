@@ -1,15 +1,16 @@
 # NPC 시뮬레이션
 
-상위 공용 규칙(`D:\AI_Projects\AGENTS.md`)을 따른다. 이 파일의 규칙이 공용 규칙보다 우선한다.
+이데아(idea) 저장소의 `npc/` 모듈이다. 저장소 루트 `AGENTS.md`와 상위 공용 규칙(`D:\AI_Projects\AGENTS.md`)을 따르고, 이 파일의 규칙이 그보다 우선한다. 명령은 모두 `npc/` 폴더에서 실행한다.
 
 ## 프로젝트 개요
 
 - 목적: 설정을 가진 AI 인물(NPC)을 만들고, 역극 채팅앱에서 대화 상대로 불러올 수 있게 한다
-- 연동 예정 프로젝트 (현재는 미연동)
-  - `../idea` — 역극 채팅앱 (React + Vite + Supabase, GitHub Pages 배포)
-  - `../idea_wiki` — 설정 위키 앱 (React + Vite + Supabase). 인물 설정의 출처 후보
-- 연동 프로젝트의 코드·DB는 이 프로젝트 작업 중에 수정하지 않는다. 연동이 필요하면 설계 문서로 남기고 보고한다
-  - 예외: IDEA WIKI Supabase 프로젝트의 `npc` 스키마는 이 프로젝트의 저장소로 쓴다 (`docs/DESIGN.md` D-013). 그 밖의 스키마·설정은 건드리지 않고, DB 변경은 적용 전에 사용자 확인을 받는다
+- 2026-12-16 별도 저장소(`Mukwimyo/npc-simulation`)에서 idea 저장소의 `npc/`로 합쳤다(커밋 기록 유지). 아래 문서에 나오는 `../idea`는 저장소 루트(역극 앱)를 뜻한다
+- 관련 프로젝트
+  - 저장소 루트 — 역극 채팅앱 (React + Vite + Supabase, GitHub Pages 배포). 아직 미연동
+  - `../idea_wiki`(저장소 밖) — 설정 위키 앱 (React + Vite + Supabase). 인물 설정의 출처 후보
+- 역극 앱 쪽 코드(`npc/` 밖)와 역극 앱 DB를 바꾸는 연동 작업은 설계 문서로 남기고 사용자 승인을 받은 뒤 진행한다. 역극 앱 규칙(`supabase/migrations/` 수정 금지 등)은 그대로 적용된다
+  - IDEA WIKI Supabase 프로젝트의 `npc` 스키마는 이 모듈의 저장소로 쓴다 (`docs/DESIGN.md` D-013). 그 밖의 스키마·설정은 건드리지 않고, DB 변경은 적용 전에 사용자 확인을 받는다
 - 기술 스택: Node.js + TypeScript (`docs/DESIGN.md` D-005)
 - AI 모델: 로컬 Ollama 우선, 클라우드로 교체 가능한 구조 (D-001·D-002)
 - 작업 환경: 두 PC(3060 12GB / 5060 8GB)에서 이어서 작업. 기본 모델은 8GB에서 돌아가야 한다 (D-002·D-006)

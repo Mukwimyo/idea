@@ -18,6 +18,7 @@
 - `src/lib/themes.js` — 테마 15개 정의 / `src/lib/supabase.js` — 클라이언트
 - `src/index.css` — 전역 스타일, 키프레임, `:root` 토큰
 - `admin/` — 별도 관리자 앱 / `supabase/` — 마이그레이션, Edge Function
+- `npc/` — NPC 시뮬레이션 (Node 24 + TypeScript, 별도 `package.json`). 규칙·검증 명령은 `npc/AGENTS.md`, 진행 상황은 `npc/docs/PROGRESS.md`. 루트 lint·test는 `npc/`를 제외하고, CI는 `npc` 작업으로 따로 검증한다(배포에는 포함 안 됨)
 
 ## 규칙
 
