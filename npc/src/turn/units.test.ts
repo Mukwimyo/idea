@@ -3,7 +3,8 @@ import { checkLines } from './check.js';
 import { loadTurnConfig } from './config.js';
 import { lineDistributions, pickLineCount } from './lines.js';
 import { parseTurnOutput } from './parse.js';
-import { buildTurnPrompt } from './prompt.js';
+import { buildTurnPrompt, maxLineChars, targetLineChars } from './prompt.js';
+import type { TurnPromptInput } from './prompt.js';
 
 describe('pickLineCount', () => {
   it('분포 합은 100이고 기본은 한두 줄 85%다', () => {
@@ -79,6 +80,40 @@ describe('checkLines', () => {
     expect(result.retry).toBe(true);
   });
 
+  it('turn-v2에서는 행동으로 시작하는 줄이 절반을 넘으면 다시 생성을 권한다', () => {
+    const heavy = checkLines(['(웃으며) 왔어?', '(공구를 들고) 잠깐만.', '앉아.'], {
+      planned: 3,
+      speakerName: '미나',
+      recentLines: [],
+      limitActions: true,
+    });
+    expect(heavy.problems.map((problem) => problem.kind)).toContain('action_heavy');
+    expect(heavy.retry).toBe(true);
+    const fine = checkLines(['(웃으며) 왔어?', '잠깐만.'], {
+      planned: 2,
+      speakerName: '미나',
+      recentLines: [],
+      limitActions: true,
+    });
+    expect(fine.retry).toBe(false);
+    // 한 줄짜리 차례와 turn-v1은 대상이 아니다.
+    expect(
+      checkLines(['(웃으며) 왔어?'], {
+        planned: 1,
+        speakerName: '미나',
+        recentLines: [],
+        limitActions: true,
+      }).retry,
+    ).toBe(false);
+    expect(
+      checkLines(['(웃으며) 왔어?', '(앉으며) 응.'], {
+        planned: 2,
+        speakerName: '미나',
+        recentLines: [],
+      }).retry,
+    ).toBe(false);
+  });
+
   it('줄이 많으면 앞에서 자르고 같은 말끝이 이어지면 기록만 한다', () => {
     const result = checkLines(['하나...', '둘.', '셋.'], {
       ...base,
@@ -93,49 +128,51 @@ describe('checkLines', () => {
 });
 
 describe('buildTurnPrompt', () => {
-  it('줄 수·숨김 단계·지시·연출 메모·대화를 넣고 숨길 칸은 구분한다', () => {
-    const prompt = buildTurnPrompt({
-      world: {
-        id: 'w',
-        slug: 'idea',
-        name: '이데아',
-        description: '',
-        wiki_source: null,
+  const baseInput = (): TurnPromptInput => ({
+    world: {
+      id: 'w',
+      slug: 'idea',
+      name: '이데아',
+      description: '',
+      wiki_source: null,
+      created_at: '',
+    },
+    roomSetting: '아포칼립스 세계선',
+    profile: {
+      name: '미나',
+      summary: '정비공',
+      region: '에스타시온',
+      affiliations: ['정비부'],
+      personality: '수다',
+      speechStyle: '빠르게',
+      background: '술집',
+      goal: '측정표를 보여 주기',
+      revealStages: ['피곤함', '부품 무단 사용'],
+      traits: { initiative: 4 },
+    },
+    sceneState: { reveal_stage: 1, fatigue: 4 },
+    knowledge: [],
+    directives: [
+      {
+        id: 'd',
+        room_id: 'r',
+        persona_id: null,
+        author: '엘르',
+        content: '곧 정전',
         created_at: '',
+        resolved_at: null,
       },
-      roomSetting: '아포칼립스 세계선',
-      profile: {
-        name: '미나',
-        summary: '정비공',
-        region: '에스타시온',
-        affiliations: ['정비부'],
-        personality: '수다',
-        speechStyle: '빠르게',
-        background: '술집',
-        goal: '측정표를 보여 주기',
-        revealStages: ['피곤함', '부품 무단 사용'],
-        traits: { initiative: 4 },
-      },
-      sceneState: { reveal_stage: 1, fatigue: 4 },
-      knowledge: [],
-      directives: [
-        {
-          id: 'd',
-          room_id: 'r',
-          persona_id: null,
-          author: '엘르',
-          content: '곧 정전',
-          created_at: '',
-          resolved_at: null,
-        },
-      ],
-      lastSceneNote: '측정표 꺼낼 기회',
-      history: [
-        { speaker: '엘르', content: '미나?', narration: false },
-        { speaker: '나레이션', content: '불이 깜빡인다.', narration: true },
-      ],
-      plannedLines: 2,
-    });
+    ],
+    lastSceneNote: '측정표 꺼낼 기회',
+    history: [
+      { speaker: '엘르', content: '미나?', narration: false },
+      { speaker: '나레이션', content: '불이 깜빡인다.', narration: true },
+    ],
+    plannedLines: 2,
+  });
+
+  it('줄 수·숨김 단계·지시·연출 메모·대화를 넣고 숨길 칸은 구분한다', () => {
+    const prompt = buildTurnPrompt(baseInput());
     expect(prompt.system).toContain('정확히 2줄');
     expect(prompt.system).toContain('"미나" 한 사람만');
     expect(prompt.user).toContain('(이미 드러남) 피곤함');
@@ -145,6 +182,37 @@ describe('buildTurnPrompt', () => {
     expect(prompt.user).toContain('측정표 꺼낼 기회');
     expect(prompt.user).toContain('엘르: 미나?\n[지문] 불이 깜빡인다.');
     expect(prompt.user).toContain('## 세계관\n이데아');
+  });
+
+  it('turn-v2는 목표 글자 수·행동 빈도·메모 성격을 지시하고, turn-v1은 그대로 둔다', () => {
+    const v2 = buildTurnPrompt({ ...baseInput(), version: 'turn-v2', targetChars: 30 });
+    expect(v2.system).toContain('30자 안팎');
+    expect(v2.system).toContain('말투 설정을 무엇보다 먼저');
+    expect(v2.system).toContain('많아야 한 줄');
+    expect(v2.system).toContain('scene_note는 비우지 않는다');
+    expect(v2.user).toContain('참고만 한다');
+    expect(v2.user).toContain('줄마다 30자 안팎');
+
+    const v1 = buildTurnPrompt({ ...baseInput(), version: 'turn-v1', targetChars: 30 });
+    expect(v1.system).not.toContain('30자');
+    expect(v1.system).toContain('행동은 괄호로 쓴다');
+    expect(v1.user).toContain('## 지난 차례의 연출 메모');
+  });
+});
+
+describe('한 줄 길이 (D-027 1)', () => {
+  it('사람의 최근 대사 중앙값 × 1.5를 20~80자로 자르고, 상한은 그 2.5배를 60~150자로 자른다', () => {
+    expect(targetLineChars([])).toBe(40);
+    expect(targetLineChars(['그냥 구경~', '...아.. 그러셔?', '여! 천장에서 등장'])).toBe(20);
+    expect(targetLineChars(['가'.repeat(30), '가'.repeat(20), '가'.repeat(40)])).toBe(45);
+    expect(targetLineChars(['가'.repeat(100)])).toBe(80);
+    // 최근 6줄만 본다.
+    expect(targetLineChars([...Array(6).fill('가'.repeat(100)), ...Array(6).fill('가가')])).toBe(
+      20,
+    );
+    expect(maxLineChars(20)).toBe(60);
+    expect(maxLineChars(45)).toBe(113);
+    expect(maxLineChars(80)).toBe(150);
   });
 });
 
@@ -159,5 +227,10 @@ describe('loadTurnConfig', () => {
     });
     expect(() => loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_TURN_EFFORT: 'max' })).toThrow();
     expect(() => loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_TURN_HISTORY: '0' })).toThrow();
+    expect(loadTurnConfig({ ANTHROPIC_API_KEY: 'k' })?.promptVersion).toBe('turn-v2');
+    expect(
+      loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_TURN_PROMPT: 'turn-v1' })?.promptVersion,
+    ).toBe('turn-v1');
+    expect(() => loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_TURN_PROMPT: 'turn-v9' })).toThrow();
   });
 });

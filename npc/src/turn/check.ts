@@ -6,7 +6,8 @@ export type LineProblemKind =
   | 'too_long'
   | 'too_many'
   | 'repeat'
-  | 'habit';
+  | 'habit'
+  | 'action_heavy';
 
 export interface LineProblem {
   kind: LineProblemKind;
@@ -28,9 +29,17 @@ export interface CheckOptions {
   recentLines: string[];
   maxChars?: number;
   maxSentences?: number;
+  /** 행동 머리말이 많은 차례를 재생성할지 (turn-v2, D-027 2). */
+  limitActions?: boolean;
 }
 
-const retryKinds = new Set<LineProblemKind>(['broken_char', 'other_speaker', 'too_long', 'repeat']);
+const retryKinds = new Set<LineProblemKind>([
+  'broken_char',
+  'other_speaker',
+  'too_long',
+  'repeat',
+  'action_heavy',
+]);
 
 function countSentences(line: string): number {
   // 괄호 행동은 문장으로 세지 않는다. 말줄임표는 한 번으로 센다.
@@ -99,6 +108,16 @@ export function checkLines(raw: string[], options: CheckOptions): CheckResult {
       detail: `${lines.length}줄 중 앞 ${planned}줄만 쓴다`,
     });
     lines.length = planned;
+  }
+  if (options.limitActions) {
+    const actionLed = lines.filter((line) => line.startsWith('(')).length;
+    if (actionLed >= 2 && actionLed * 2 > lines.length) {
+      problems.push({
+        kind: 'action_heavy',
+        index: 0,
+        detail: `${lines.length}줄 중 ${actionLed}줄이 행동으로 시작한다(많아야 한 줄)`,
+      });
+    }
   }
   return { lines, problems, retry: problems.some((problem) => retryKinds.has(problem.kind)) };
 }
