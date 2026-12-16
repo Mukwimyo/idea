@@ -1,4 +1,5 @@
-import type { PersonaProfile } from './types.js';
+import { traitKeys } from './types.js';
+import type { PersonaProfile, PersonaTraits, SceneState } from './types.js';
 
 function readObject(value: unknown, path: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -23,6 +24,43 @@ function readArray<T>(
     throw new Error(`${path}: 배열이어야 합니다.`);
   }
   return Array.from(value, (item: unknown, index) => readItem(item, `${path}[${index}]`));
+}
+
+function readInteger(value: unknown, path: string, min: number, max: number): number {
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+    const range = max === Infinity ? `${min} 이상` : `${min}~${max}`;
+    throw new Error(`${path}: ${range} 정수여야 합니다.`);
+  }
+  return value as number;
+}
+
+function readTraits(value: unknown, path: string): PersonaTraits {
+  const input = readObject(value, path);
+  const traits: PersonaTraits = {};
+  for (const key of Object.keys(input)) {
+    if (!(traitKeys as readonly string[]).includes(key)) {
+      throw new Error(`${path}.${key}: 알 수 없는 성격값입니다.`);
+    }
+  }
+  for (const key of traitKeys) {
+    if (input[key] !== undefined) traits[key] = readInteger(input[key], `${path}.${key}`, 1, 5);
+  }
+  return traits;
+}
+
+export function validateSceneState(value: unknown): SceneState {
+  const input = readObject(value, '상태값');
+  const state: SceneState = {};
+  if (input.mood !== undefined) state.mood = readText(input.mood, 'mood');
+  if (input.fatigue !== undefined) state.fatigue = readInteger(input.fatigue, 'fatigue', 1, 5);
+  if (input.reveal_stage !== undefined) {
+    state.reveal_stage = readInteger(input.reveal_stage, 'reveal_stage', 0, Infinity);
+  }
+  if (input.note !== undefined) {
+    if (typeof input.note !== 'string') throw new Error('note: 문자열이어야 합니다.');
+    state.note = input.note;
+  }
+  return state;
 }
 
 export function validatePersonaProfile(value: unknown): PersonaProfile {
@@ -54,5 +92,18 @@ export function validatePersonaProfile(value: unknown): PersonaProfile {
       return { slug, description: readText(relationship.description, `${path}.description`) };
     });
   }
+  if (input.tier !== undefined) {
+    if (input.tier !== 'extra' && input.tier !== 'major') {
+      throw new Error('tier: extra 또는 major여야 합니다.');
+    }
+    profile.tier = input.tier;
+  }
+  for (const key of ['goal', 'surface', 'inner', 'flaw'] as const) {
+    if (input[key] !== undefined) profile[key] = readText(input[key], key);
+  }
+  if (input.revealStages !== undefined) {
+    profile.revealStages = readArray(input.revealStages, 'revealStages', readText);
+  }
+  if (input.traits !== undefined) profile.traits = readTraits(input.traits, 'traits');
   return profile;
 }

@@ -67,3 +67,81 @@ export async function getApi<T>(path: string, signal: AbortSignal): Promise<T> {
   }
   return (await response.json()) as T;
 }
+
+export async function postApi<T>(path: string, body: unknown = {}): Promise<T> {
+  const response = await fetch(`/api/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const result = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!response.ok) throw new Error(result?.error ?? '요청을 처리할 수 없습니다.');
+  return result as T;
+}
+
+export interface AppRoomRow {
+  id: string;
+  name: string;
+  show_typing_indicator: boolean;
+  npc_room_id: string | null;
+}
+
+export interface World {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+}
+
+export interface CastMember {
+  participant_id: string;
+  slug: string;
+  name: string;
+  scene_state: { mood?: string; fatigue?: number; reveal_stage?: number; note?: string };
+}
+
+export interface LineProblem {
+  kind: string;
+  index: number;
+  detail: string;
+}
+
+export type TurnSummary =
+  | { state: 'idle' }
+  | { state: 'preparing'; startedAt: string }
+  | { state: 'failed'; finishedAt: string; error: string }
+  | {
+      state: 'posting' | 'done';
+      at: string;
+      speaker: string;
+      lines: string[];
+      planned_lines: number;
+      scene_note: string | null;
+      state_suggestion: CastMember['scene_state'] | null;
+      problems: LineProblem[];
+      attempts: number;
+      posted?: number;
+      stopped?: { reason: string; atIndex: number } | null;
+    };
+
+export interface RoomControl {
+  room: {
+    id: string;
+    title: string;
+    setting: string;
+    world_id: string | null;
+    app_room_id: string | null;
+  };
+  cast: CastMember[];
+  turn: TurnSummary | null;
+  features: { app: boolean; turn: boolean };
+}
+
+export interface Directive {
+  id: string;
+  persona_id: string | null;
+  author: string;
+  content: string;
+  created_at: string;
+  resolved_at: string | null;
+}

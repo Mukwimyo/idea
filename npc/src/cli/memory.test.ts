@@ -9,6 +9,7 @@ const persona: Persona = {
   id: 'persona-1',
   slug: 'yun-haeon',
   current_version_id: 'v1',
+  world_id: null,
   created_at: '2026-11-01T00:00:00Z',
   archived_at: null,
 };
@@ -48,6 +49,9 @@ const npc: DialogueParticipant = {
   room_id: 'room',
   persona_id: persona.id,
   user_name: null,
+  app_user_id: null,
+  app_character_id: null,
+  scene_state: {},
   joined_at: persona.created_at,
   left_at: null,
   persona: {

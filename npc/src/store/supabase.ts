@@ -1,9 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { MemoryProgressError } from '../memory/types.js';
 import type { Memory, MemoryProgress, SaveMemories } from '../memory/types.js';
-import type { PersonaProfile } from '../persona/types.js';
-import { validatePersonaProfile } from '../persona/validate.js';
+import type { PersonaProfile, SceneState } from '../persona/types.js';
+import { validatePersonaProfile, validateSceneState } from '../persona/validate.js';
 import type {
+  AppCharacter,
+  Directive,
   DialogueParticipant,
   GeneratedTurn,
   Generation,
@@ -11,9 +13,12 @@ import type {
   Message,
   MessageId,
   NewKnowledgeItem,
+  NewDirective,
   NewMessage,
   NewRating,
+  NewWorld,
   NpcStore,
+  ParticipantAppLink,
   ParticipantIdentity,
   Persona,
   PersonaVersion,
@@ -22,6 +27,8 @@ import type {
   Room,
   RoomParticipant,
   SavedTurn,
+  World,
+  WorldPatch,
 } from './types.js';
 
 function connect(url: string, key: string) {
@@ -31,7 +38,11 @@ function connect(url: string, key: string) {
 export type SupabaseStoreClient = Pick<ReturnType<typeof connect>, 'from' | 'rpc'>;
 
 type DbId = string | number;
-type DbMessage = Omit<Message, 'id'> & { id: DbId };
+type DbMessage = Omit<Message, 'id' | 'app_sequence_no'> & {
+  id: DbId;
+  app_sequence_no: DbId | null;
+};
+type DbRoom = Omit<Room, 'last_synced_sequence'> & { last_synced_sequence: DbId };
 type DbGeneration = Omit<Generation, 'message_id' | 'history_message_ids' | 'memory_ids'> & {
   message_id: DbId;
   history_message_ids: string | DbId[];
@@ -52,11 +63,16 @@ type DbParticipant = RoomParticipant & {
   persona: { slug: string; version: PersonaVersion | null } | null;
 };
 
-const messageColumns = 'id::text,room_id,participant_id,content,created_at';
-const ratingColumns = 'id,message_id::text,verdict,reason,created_at';
+const messageColumns =
+  'id::text,room_id,participant_id,content,app_message_id,app_sequence_no::text,generation_id,' +
+  'line_index,created_at';
+const roomColumns =
+  'id,title,setting,world_id,app_room_id,last_synced_sequence::text,created_at,closed_at';
+const ratingColumns = 'id,message_id::text,verdict,reason,rater,cause,created_at';
 const generationColumns =
   'id,message_id::text,persona_version_id,prompt_snapshot_id,history_message_ids::text,' +
-  'memory_ids,prompt_format,provider,model,options,finish_reason,usage,latency_ms,raw_content,created_at';
+  'memory_ids,prompt_format,provider,model,options,finish_reason,usage,latency_ms,raw_content,' +
+  'prompt_version,scene_note,planned_lines,created_at';
 const memoryColumns =
   'id,persona_id,room_id,kind,content,importance,about,first_message_id::text,last_message_id::text,' +
   'embedding,embedding_model,model,prompt_format,created_at,archived_at';
@@ -118,7 +134,24 @@ function messageId(value: DbId): MessageId {
 }
 
 function decodeMessage(row: DbMessage): Message {
-  return { ...row, id: messageId(row.id) };
+  return {
+    ...row,
+    id: messageId(row.id),
+    app_message_id: row.app_message_id ?? null,
+    app_sequence_no: row.app_sequence_no == null ? null : messageId(row.app_sequence_no),
+    generation_id: row.generation_id ?? null,
+    line_index: row.line_index ?? null,
+  };
+}
+
+function decodeRoom(row: DbRoom): Room {
+  return { ...row, last_synced_sequence: messageId(row.last_synced_sequence) };
+}
+
+function encodeMessage(input: NewMessage): Record<string, unknown> {
+  // bigint는 JSON으로 보낼 수 없으므로 문자열로 바꾼다.
+  const { app_sequence_no, ...rest } = input;
+  return app_sequence_no == null ? rest : { ...rest, app_sequence_no: app_sequence_no.toString() };
 }
 
 function decodeGeneration(row: DbGeneration): Generation {
@@ -135,6 +168,9 @@ function decodeGeneration(row: DbGeneration): Generation {
     message_id: messageId(row.message_id),
     history_message_ids: ids.map(messageId),
     memory_ids: row.memory_ids ?? [],
+    prompt_version: row.prompt_version ?? '',
+    scene_note: row.scene_note ?? null,
+    planned_lines: row.planned_lines ?? null,
   };
 }
 
@@ -147,7 +183,12 @@ function decodeMemory(row: DbMemory): Memory {
 }
 
 function decodeRating(row: DbRating): Rating {
-  return { ...row, message_id: messageId(row.message_id) };
+  return {
+    ...row,
+    message_id: messageId(row.message_id),
+    rater: row.rater ?? '',
+    cause: row.cause ?? null,
+  };
 }
 
 export class SupabaseStore implements NpcStore {
@@ -215,43 +256,54 @@ export class SupabaseStore implements NpcStore {
     );
   }
 
-  createRoom(title: string, setting = ''): Promise<Room> {
-    return read(
-      this.#client.from('rooms').insert({ title, setting }).select().single(),
-      '대화방 만들기',
+  async createRoom(title: string, setting = ''): Promise<Room> {
+    return decodeRoom(
+      await read<DbRoom>(
+        this.#client.from('rooms').insert({ title, setting }).select(roomColumns).single(),
+        '대화방 만들기',
+      ),
     );
   }
 
   async getRoom(id: string): Promise<Room | undefined> {
-    return (
-      (await read<Room | null>(
-        this.#client.from('rooms').select().eq('id', id).maybeSingle(),
-        '대화방 조회',
-      )) ?? undefined
+    const row = await read<DbRoom | null>(
+      this.#client.from('rooms').select(roomColumns).eq('id', id).maybeSingle(),
+      '대화방 조회',
     );
+    return row ? decodeRoom(row) : undefined;
   }
 
-  listRooms(): Promise<Room[]> {
-    return list(
+  async listRooms(): Promise<Room[]> {
+    const rows = await list<DbRoom>(
       (start, end) =>
         this.#client
           .from('rooms')
-          .select('*', { count: 'exact' })
+          .select(roomColumns, { count: 'exact' })
           .order('created_at')
           .order('id')
           .range(start, end),
       '대화방 목록 조회',
     );
+    return rows.map(decodeRoom);
   }
 
-  async addParticipant(roomId: string, identity: ParticipantIdentity): Promise<RoomParticipant> {
+  async addParticipant(
+    roomId: string,
+    identity: ParticipantIdentity,
+    app: ParticipantAppLink = {},
+  ): Promise<RoomParticipant> {
     const room = await this.getRoom(roomId);
     if (!room) throw new Error('대화방을 찾을 수 없습니다.');
     if (room.closed_at !== null) throw new Error('이미 닫힌 대화방입니다.');
     return read(
       this.#client
         .from('room_participants')
-        .insert({ ...identity, room_id: roomId })
+        .insert({
+          ...identity,
+          room_id: roomId,
+          app_user_id: app.app_user_id ?? null,
+          app_character_id: app.app_character_id ?? null,
+        })
         .select()
         .single(),
       '참여자 추가',
@@ -308,7 +360,10 @@ export class SupabaseStore implements NpcStore {
 
   async addMessage(input: NewMessage): Promise<Message> {
     return decodeMessage(
-      await read<DbMessage>(this.#client.rpc('add_message', { p_message: input }), '발화 저장'),
+      await read<DbMessage>(
+        this.#client.rpc('add_message', { p_message: encodeMessage(input) }),
+        '발화 저장',
+      ),
     );
   }
 
@@ -333,7 +388,7 @@ export class SupabaseStore implements NpcStore {
   async saveGeneratedTurn(input: GeneratedTurn): Promise<SavedTurn> {
     const row = await read<DbTurn>(
       this.#client.rpc('save_generated_turn', {
-        p_message: input.message,
+        p_message: encodeMessage(input.message),
         p_snapshot: input.snapshot,
         p_generation: {
           ...input.generation,
@@ -456,5 +511,233 @@ export class SupabaseStore implements NpcStore {
         .is('archived_at', null),
       '기억 보관',
     );
+  }
+
+  async createWorld(input: NewWorld): Promise<World> {
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(input.slug)) {
+      throw new Error(
+        '세계관 slug는 소문자 영문 또는 숫자로 시작하고 소문자 영문, 숫자, _, -만 써야 합니다.',
+      );
+    }
+    return read(this.#client.from('worlds').insert(input).select().single(), '세계관 만들기');
+  }
+
+  listWorlds(): Promise<World[]> {
+    return list(
+      (start, end) =>
+        this.#client
+          .from('worlds')
+          .select('*', { count: 'exact' })
+          .order('created_at')
+          .order('id')
+          .range(start, end),
+      '세계관 목록 조회',
+    );
+  }
+
+  async updateWorld(id: string, patch: WorldPatch): Promise<World> {
+    return this.#updateOne<World>('worlds', id, patch, '세계관 수정', '세계관을 찾을 수 없습니다.');
+  }
+
+  setPersonaWorld(personaId: string, worldId: string | null): Promise<Persona> {
+    return this.#updateOne<Persona>(
+      'personas',
+      personaId,
+      { world_id: worldId },
+      '인물 세계관 지정',
+      '인물을 찾을 수 없습니다.',
+    );
+  }
+
+  setKnowledgeWorld(itemId: string, worldId: string | null): Promise<KnowledgeItem> {
+    return this.#updateOne<KnowledgeItem>(
+      'knowledge_items',
+      itemId,
+      { world_id: worldId },
+      '지식 세계관 지정',
+      '지식을 찾을 수 없습니다.',
+    );
+  }
+
+  async setRoomWorld(roomId: string, worldId: string | null): Promise<Room> {
+    return this.#updateRoom(roomId, { world_id: worldId }, '대화방 세계관 지정');
+  }
+
+  async updateRoomSetting(roomId: string, setting: string): Promise<Room> {
+    return this.#updateRoom(roomId, { setting }, '방 설정 저장');
+  }
+
+  async linkAppRoom(roomId: string, appRoomId: string | null): Promise<Room> {
+    return this.#updateRoom(roomId, { app_room_id: appRoomId }, '앱 방 연결');
+  }
+
+  async getRoomByAppRoomId(appRoomId: string): Promise<Room | undefined> {
+    const row = await read<DbRoom | null>(
+      this.#client.from('rooms').select(roomColumns).eq('app_room_id', appRoomId).maybeSingle(),
+      '앱 방으로 대화방 조회',
+    );
+    return row ? decodeRoom(row) : undefined;
+  }
+
+  async advanceSyncedSequence(roomId: string, expected: bigint, next: bigint): Promise<Room> {
+    if (next <= expected) throw new Error('동기화 위치는 앞으로만 옮길 수 있습니다.');
+    const row = await read<DbRoom | null>(
+      this.#client
+        .from('rooms')
+        .update({ last_synced_sequence: next.toString() })
+        .eq('id', roomId)
+        .eq('last_synced_sequence', expected.toString())
+        .select(roomColumns)
+        .maybeSingle(),
+      '동기화 위치 갱신',
+    );
+    if (row) return decodeRoom(row);
+    if (!(await this.getRoom(roomId))) throw new Error('대화방을 찾을 수 없습니다.');
+    throw new Error('다른 작업이 먼저 동기화했습니다. 다시 읽고 진행해 주세요.');
+  }
+
+  async updateSceneState(
+    roomId: string,
+    participantId: string,
+    state: SceneState,
+  ): Promise<RoomParticipant> {
+    const sceneState = validateSceneState(state);
+    const row = await read<RoomParticipant | null>(
+      this.#client
+        .from('room_participants')
+        .update({ scene_state: sceneState })
+        .eq('room_id', roomId)
+        .eq('id', participantId)
+        .select()
+        .maybeSingle(),
+      '상태값 저장',
+    );
+    if (!row) throw new Error('이 대화방의 참여자를 찾을 수 없습니다.');
+    return row;
+  }
+
+  async getMessageByAppMessageId(appMessageId: string): Promise<Message | undefined> {
+    const row = await read<DbMessage | null>(
+      this.#client
+        .from('messages')
+        .select(messageColumns)
+        .eq('app_message_id', appMessageId)
+        .maybeSingle(),
+      '앱 메시지로 발화 조회',
+    );
+    return row ? decodeMessage(row) : undefined;
+  }
+
+  async listGenerationLines(generationId: string): Promise<Message[]> {
+    const rows = await list<DbMessage>(
+      (start, end) =>
+        this.#client
+          .from('messages')
+          .select(messageColumns, { count: 'exact' })
+          .eq('generation_id', generationId)
+          .order('line_index')
+          .range(start, end),
+      '차례 줄 조회',
+    );
+    return rows.map(decodeMessage);
+  }
+
+  linkAppCharacter(personaId: string, appCharacterId: string): Promise<AppCharacter> {
+    return read(
+      this.#client
+        .from('app_characters')
+        .upsert(
+          { persona_id: personaId, app_character_id: appCharacterId },
+          { onConflict: 'persona_id' },
+        )
+        .select()
+        .single(),
+      '앱 캐릭터 연결',
+    );
+  }
+
+  listAppCharacters(): Promise<AppCharacter[]> {
+    return list(
+      (start, end) =>
+        this.#client
+          .from('app_characters')
+          .select('*', { count: 'exact' })
+          .order('created_at')
+          .order('persona_id')
+          .range(start, end),
+      '앱 캐릭터 목록 조회',
+    );
+  }
+
+  async addDirective(input: NewDirective): Promise<Directive> {
+    if (!input.author || !input.content) throw new Error('지시한 사람과 내용을 입력해야 합니다.');
+    return read(
+      this.#client
+        .from('directives')
+        .insert({ ...input, persona_id: input.persona_id ?? null })
+        .select()
+        .single(),
+      '지시 저장',
+    );
+  }
+
+  listDirectives(
+    roomId: string,
+    { includeResolved = false }: { includeResolved?: boolean } = {},
+  ): Promise<Directive[]> {
+    return list((start, end) => {
+      const query = this.#client
+        .from('directives')
+        .select('*', { count: 'exact' })
+        .eq('room_id', roomId);
+      return (includeResolved ? query : query.is('resolved_at', null))
+        .order('created_at')
+        .order('id')
+        .range(start, end);
+    }, '지시 목록 조회');
+  }
+
+  async resolveDirective(id: string): Promise<Directive> {
+    const updated = await read<Directive | null>(
+      this.#client
+        .from('directives')
+        .update({ resolved_at: new Date().toISOString() })
+        .eq('id', id)
+        .is('resolved_at', null)
+        .select()
+        .maybeSingle(),
+      '지시 해결',
+    );
+    if (updated) return updated;
+    const existing = await read<Directive | null>(
+      this.#client.from('directives').select().eq('id', id).maybeSingle(),
+      '지시 조회',
+    );
+    if (!existing) throw new Error('지시를 찾을 수 없습니다.');
+    return existing;
+  }
+
+  async #updateOne<T>(
+    table: string,
+    id: string,
+    patch: Record<string, unknown>,
+    operation: string,
+    missing: string,
+  ): Promise<T> {
+    const row = await read<T | null>(
+      this.#client.from(table).update(patch).eq('id', id).select().maybeSingle(),
+      operation,
+    );
+    if (!row) throw new Error(missing);
+    return row;
+  }
+
+  async #updateRoom(roomId: string, patch: Record<string, unknown>, operation: string) {
+    const row = await read<DbRoom | null>(
+      this.#client.from('rooms').update(patch).eq('id', roomId).select(roomColumns).maybeSingle(),
+      operation,
+    );
+    if (!row) throw new Error('대화방을 찾을 수 없습니다.');
+    return decodeRoom(row);
   }
 }

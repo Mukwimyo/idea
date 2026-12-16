@@ -39,6 +39,7 @@ const event = {
   scope: ['hejin'],
   starts_at: null,
   ends_at: now.toISOString(),
+  world_id: null,
   created_at: yesterday,
 } satisfies KnowledgeItem;
 const search = {
@@ -56,6 +57,10 @@ describe('기억 검색', () => {
       content,
       room_id: 'room',
       participant_id: 'user',
+      app_message_id: null,
+      app_sequence_no: null,
+      generation_id: null,
+      line_index: null,
       created_at: yesterday,
     }));
     expect(memoryQuery(history, '상황')).toBe('지도\n약속\n내일');

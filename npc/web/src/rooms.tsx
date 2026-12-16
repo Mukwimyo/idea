@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getApi } from './api.js';
+import { AppRoomsPanel, RatingButtons, RoomControl } from './control.js';
 import type { Message, RoomCard, RoomDetail } from './api.js';
 import { Load, personaPath, roomPath, Timestamp } from './shared.js';
 
@@ -7,6 +8,7 @@ export function RoomList() {
   return (
     <>
       <h1>대화방</h1>
+      <AppRoomsPanel />
       <Load<RoomCard[]> path="rooms">
         {(rooms) =>
           rooms.length === 0 ? (
@@ -138,6 +140,7 @@ function Transcript({ roomId }: { roomId: string }) {
                     <strong>{message.speaker}</strong>
                   )}
                   <Timestamp value={message.created_at} />
+                  {message.slug && <RatingButtons messageId={message.id} />}
                 </div>
                 <p className="prose">{message.content}</p>
               </li>
@@ -189,6 +192,7 @@ export function RoomPage({ id }: { id: string }) {
                 <p className="muted">참여자가 없습니다.</p>
               )}
             </section>
+            <RoomControl roomId={room.id} />
             <Transcript roomId={room.id} />
           </>
         )}
