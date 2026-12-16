@@ -38,8 +38,13 @@ const contentTypes: Readonly<Record<string, string>> = {
 };
 
 function json(response: ServerResponse, status: number, body: unknown): void {
+  // 직렬화를 먼저 해서 실패해도 머리글을 두 번 쓰지 않게 한다. 앱 순번(bigint)은 문자열로 보낸다.
+  const text = JSON.stringify(body, (_key, value: unknown) =>
+    typeof value === 'bigint' ? value.toString() : value,
+  );
+  if (response.headersSent) return;
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-  response.end(JSON.stringify(body));
+  response.end(text);
 }
 
 function missingFile(error: unknown): boolean {

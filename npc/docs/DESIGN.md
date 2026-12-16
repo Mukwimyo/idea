@@ -1304,6 +1304,16 @@ Codex가 메모리 부족과 공용 브로커 대기로 시작하지 못해 Clau
 | `NPC_TYPING_BASE_MS`, `NPC_TYPING_PER_CHAR_MS`, `NPC_TYPING_MIN_MS`, `NPC_TYPING_MAX_MS`, `NPC_LINE_GAP_MIN_MS`, `NPC_LINE_GAP_MAX_MS` | 800, 120, 1500, 8000, 600, 1500 | D-024 시간 값 |
 | `NPC_ADMIN_AUTHOR` | `관리자` | 평가·지시에 남길 기본 이름 |
 
+#### D-026 실제 연결 메모 (2026-12-16)
+
+- 시험 방 "진짜 테스트방"에서 봇 입장, 메시지 93개 동기화, 차례 생성(약 23초, 2줄), 연출 지시까지 실제로 확인했다
+- 실제 연결에서 찾아 고친 것
+  - 관리자 실행(`admin/main.ts`)에 봇 연결·차례 실행기가 빠져 있었다 (D 구현 때 쓰기 명령이 권한 규칙에 막혀 반영되지 않음)
+  - 봇이 앱 화면을 거치지 않아 `profiles` 행이 없어 캐릭터를 못 만들었다. 앱 `RoomList.jsx`와 같은 `profiles` upsert(본인 행만, RLS 허용)를 로그인 직후에 한다
+  - 응답에 bigint(`last_synced_sequence`)가 있으면 JSON 직렬화가 머리글을 쓴 뒤 실패해 서버가 죽었다. 먼저 직렬화하고 bigint는 문자열로 보낸다
+  - 앱 캐릭터 이름은 그 캐릭터가 방 캐릭터 목록(`room_characters`)에 있어야 읽힌다(앱 RLS). 못 읽으면 "이름 모를 인물"로 두고, 나중에 읽히면 동기화 때 이름을 고친다(`renameUserParticipant`)
+- `replace_room_character_pool`은 호출한 사람의 캐릭터만 바꾸므로 사람 캐릭터 목록에 영향이 없음을 확인했다
+
 #### 9. 사용자가 할 일 (구현 뒤 실제 연결할 때)
 
 1. 앱에서 봇 계정 가입(일반 가입, 이메일·비밀번호) → `.env`에 넣기

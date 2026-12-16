@@ -4,6 +4,8 @@ import type { AppBridge, AppMessage } from './types.js';
 /** 역극 대사로 복사하는 앱 메시지 종류. 입장·이미지 등은 건너뛴다. */
 const copiedTypes = new Set(['chat', 'narration']);
 export const narrationName = '나레이션';
+/** 앱 규칙상 이름을 읽을 수 없는 캐릭터(방 캐릭터 목록에 없는 캐릭터). */
+export const unknownCharacterName = '이름 모를 인물';
 
 export interface SyncResult {
   copied: number;
@@ -85,16 +87,32 @@ async function findOrAddParticipant(
     );
   }
   // 사람 캐릭터는 앱 캐릭터마다, 나레이션은 보낸 사람마다 참여자 하나.
+  // 캐릭터 이름은 그 캐릭터가 방 캐릭터 목록에 있어야 읽힌다(앱 RLS).
+  const name =
+    message.character_id === null
+      ? narrationName
+      : (message.character_name ?? unknownCharacterName);
   const existing = active.find(
     (row) =>
       row.persona_id === null &&
       row.app_character_id === message.character_id &&
       (message.character_id !== null || row.app_user_id === message.user_id),
   );
-  if (existing) return existing;
+  if (existing) {
+    // 예전에 못 읽은 이름을 이제 읽을 수 있으면 고친다.
+    if (message.character_name && existing.user_name !== message.character_name) {
+      const renamed = await store.renameUserParticipant(
+        roomId,
+        existing.id,
+        message.character_name,
+      );
+      existing.user_name = renamed.user_name;
+    }
+    return existing;
+  }
   return store.addParticipant(
     roomId,
-    { persona_id: null, user_name: message.character_name ?? narrationName },
+    { persona_id: null, user_name: name },
     { app_user_id: message.user_id, app_character_id: message.character_id },
   );
 }

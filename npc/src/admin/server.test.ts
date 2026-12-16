@@ -5,6 +5,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FakeAppBridge } from '../app-bridge/fake.js';
 import { MemoryStore } from '../store/memory.js';
 import { ADMIN_HOST, createAdminServer } from './server.js';
 
@@ -78,6 +79,33 @@ describe('관리자 HTTP 서버', () => {
     const put = await fetch(`${origin}/api/personas`, { method: 'PUT' });
     expect(put.status).toBe(405);
     expect(put.headers.get('allow')).toBe('GET, POST');
+  });
+
+  it('bigint가 든 응답(앱 방 입장 결과)을 HTTP로 보낼 수 있다', async () => {
+    const store = new MemoryStore();
+    await store.savePersonaVersion('mina', {
+      name: '미나',
+      summary: '정비공',
+      region: '에스타시온',
+      affiliations: [],
+      personality: '수다',
+      speechStyle: '빠르게',
+      background: '술집',
+    });
+    const appServer = createAdminServer(store, webRoot, { bridge: new FakeAppBridge() });
+    await once(appServer.listen(0, ADMIN_HOST), 'listening');
+    const appOrigin = `http://${ADMIN_HOST}:${(appServer.address() as AddressInfo).port}`;
+    try {
+      const response = await fetch(`${appOrigin}/api/app/rooms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invite_code: 'abc', persona_slug: 'mina' }),
+      });
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ last_synced_sequence: '0' });
+    } finally {
+      await new Promise<void>((resolve) => appServer.close(() => resolve()));
+    }
   });
 
   it('POST는 JSON 본문만, 같은 Origin에서만 받는다', async () => {

@@ -616,6 +616,27 @@ export class SupabaseStore implements NpcStore {
     return row;
   }
 
+  async renameUserParticipant(
+    roomId: string,
+    participantId: string,
+    name: string,
+  ): Promise<RoomParticipant> {
+    if (!name.trim()) throw new Error('이름을 입력해야 합니다.');
+    const row = await read<RoomParticipant | null>(
+      this.#client
+        .from('room_participants')
+        .update({ user_name: name.trim() })
+        .eq('room_id', roomId)
+        .eq('id', participantId)
+        .is('persona_id', null)
+        .select()
+        .maybeSingle(),
+      '참여자 이름 저장',
+    );
+    if (!row) throw new Error('이 대화방의 사람 참여자를 찾을 수 없습니다.');
+    return row;
+  }
+
   async getMessageByAppMessageId(appMessageId: string): Promise<Message | undefined> {
     const row = await read<DbMessage | null>(
       this.#client

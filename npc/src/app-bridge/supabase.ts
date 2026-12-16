@@ -86,6 +86,12 @@ export class SupabaseAppBridge implements AppBridge {
         '봇 계정으로 역극 앱에 로그인하지 못했습니다. 이메일·비밀번호를 확인해 주세요.',
       );
     }
+    // 앱은 방에 처음 들어가거나 만들 때 화면에서 프로필 행을 만든다(RoomList.jsx).
+    // 봇은 화면을 거치지 않으므로 같은 upsert를 직접 한다. characters.user_id가 profiles를 참조한다.
+    await run(
+      client.from('profiles').upsert({ id: data.user.id, email: data.user.email ?? null }),
+      '봇 프로필 준비',
+    );
     return new SupabaseAppBridge(client, data.user.id);
   }
 
