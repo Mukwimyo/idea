@@ -441,6 +441,18 @@ export class MemoryStore implements NpcStore {
     return structuredClone(participant);
   }
 
+  async renameUserParticipant(
+    roomId: string,
+    participantId: string,
+    name: string,
+  ): Promise<RoomParticipant> {
+    const participant = this.#requireParticipant(roomId, participantId);
+    if (participant.persona_id !== null) throw new Error('NPC 참여자의 이름은 고칠 수 없습니다.');
+    if (!name.trim()) throw new Error('이름을 입력해야 합니다.');
+    participant.user_name = name.trim();
+    return structuredClone(participant);
+  }
+
   async getMessageByAppMessageId(appMessageId: string): Promise<Message | undefined> {
     return structuredClone(
       [...this.#messages.values()].find((row) => row.app_message_id === appMessageId),

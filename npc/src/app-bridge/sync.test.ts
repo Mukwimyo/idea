@@ -52,6 +52,22 @@ describe('syncAppMessages', () => {
     expect((await store.getRoom(room.id))?.last_synced_sequence).toBe(5n);
   });
 
+  it('이름을 못 읽는 캐릭터는 "이름 모를 인물"로 두고, 나중에 읽히면 이름을 고친다', async () => {
+    const { store, bridge, room } = await setup();
+    // 방 캐릭터 목록에 없는 사람 캐릭터는 앱 RLS 때문에 이름이 비어 온다.
+    bridge.addHumanMessage('누구 없어?').character_name = null;
+    await syncAppMessages(store, bridge, room);
+    expect((await store.listParticipants(room.id)).map((row) => row.user_name)).toEqual([
+      '이름 모를 인물',
+    ]);
+    bridge.addHumanMessage('나야.');
+    await syncAppMessages(store, bridge, (await store.getRoom(room.id))!);
+    const participants = await store.listParticipants(room.id);
+    expect(participants.map((row) => row.user_name)).toEqual(['엘르']);
+    const messages = await store.listMessages(room.id);
+    expect(messages[0]!.participant_id).toBe(messages[1]!.participant_id);
+  });
+
   it('이미 복사한 메시지는 건너뛰고 다시 부르면 새 것만 복사한다', async () => {
     const { store, bridge, room } = await setup();
     bridge.addHumanMessage('하나');

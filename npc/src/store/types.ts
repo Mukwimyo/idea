@@ -247,6 +247,12 @@ export interface NpcStore {
     participantId: string,
     state: SceneState,
   ): Promise<RoomParticipant>;
+  /** 사람 참여자(persona 없음)의 표시 이름을 고친다. 앱 캐릭터 이름을 나중에 읽게 됐을 때 쓴다. */
+  renameUserParticipant(
+    roomId: string,
+    participantId: string,
+    name: string,
+  ): Promise<RoomParticipant>;
   getMessageByAppMessageId(appMessageId: string): Promise<Message | undefined>;
   /** 한 차례의 줄을 line_index 순서로 반환한다. */
   listGenerationLines(generationId: string): Promise<Message[]>;
