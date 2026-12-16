@@ -81,3 +81,9 @@
 - 메시지 API `features/messages/messageApi.js`, 병합·정렬 `messageState.js`
 - 관리자 앱 `admin/src/App.jsx` (별도 빌드, `/idea/admin/`)
 - Push Edge Function `supabase/functions/send-push/`, Service Worker `public/sw.js`
+
+## NPC 시뮬레이션 `npc/`
+
+- 별도 모듈(아직 역극 앱과 미연동). 설계 `npc/docs/DESIGN.md`, 진행 `npc/docs/PROGRESS.md`
+- LLM 호출 `npc/src/llm/`, 인물 `persona/`, 지식 `knowledge/`, 대화 `dialogue/`, 기억 `memory/`, 저장소 `store/`, CLI `cli/`
+- 관리자 페이지 `npc/src/admin/`(API) + `npc/web/`(화면), `npm run admin`

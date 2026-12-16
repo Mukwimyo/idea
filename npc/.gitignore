@@ -1,0 +1,20 @@
+# 의존성·빌드
+node_modules/
+dist/
+
+# 비밀 값 (예시 파일만 커밋)
+.env
+.env.*
+!.env.example
+
+# 로컬 데이터 (D-006: 기억 데이터·모델 파일은 저장소에 넣지 않음)
+data/
+*.gguf
+
+# 기타
+*.log
+.DS_Store
+Thumbs.db
+
+# Python 캐시
+__pycache__/

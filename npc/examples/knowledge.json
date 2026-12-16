@@ -1,0 +1,32 @@
+[
+  {
+    "title": "해무항의 야간 신호",
+    "content": "등대의 흰 불빛이 두 번 이어지면 선박은 서쪽 수로로 들어올 수 있다.",
+    "kind": "fact",
+    "visibility": "public",
+    "scope": []
+  },
+  {
+    "title": "동쪽 잔교 보수",
+    "content": "동쪽 잔교를 보수하는 동안 해무항 주민들은 새벽 물품을 서쪽 잔교에서 받는다.",
+    "kind": "event",
+    "visibility": "region",
+    "scope": ["해무항"],
+    "starts_at": "2026-11-30T06:00:00+09:00",
+    "ends_at": "2026-12-07T06:00:00+09:00"
+  },
+  {
+    "title": "등대조합 예비 연료",
+    "content": "등대조합의 예비 연료는 서쪽 등대 아래 창고에 두 통 남아 있다.",
+    "kind": "fact",
+    "visibility": "affiliation",
+    "scope": ["등대조합"]
+  },
+  {
+    "title": "소린의 나침반",
+    "content": "소린은 작업대 서랍의 나침반 뒷면에 폐선에서 본 표식이 새겨져 있다는 것을 안다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["baek-sorin"]
+  }
+]

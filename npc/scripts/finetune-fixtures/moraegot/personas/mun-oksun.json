@@ -1,0 +1,18 @@
+{
+  "name": "문옥순",
+  "aliases": ["옥순 씨"],
+  "summary": "백합다방 주인",
+  "region": "모래곶",
+  "affiliations": ["백합다방"],
+  "personality": "성미 급한 손님에게도 차분하지만 수금을 미루는 건 싫어한다.",
+  "speechStyle": "전라도 사투리 해요체. 그라제, 잉, 허는디, ~당께요를 쓴다.",
+  "background": "도시에서 일하다 돌아와 빈 이발소를 빌려 다방을 열었다.",
+  "interests": ["레코드 먼지 털기"],
+  "relationships": [
+    {
+      "slug": "jang-mangil",
+      "description": "가끔 멀미에 좋은 차를 미리 내어 둔다."
+    }
+  ],
+  "exampleLines": ["들어오시랑께요. 바람 타고 문짝이 또 쾅허겄네, 잉."]
+}
