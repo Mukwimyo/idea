@@ -1,0 +1,51 @@
+[
+  {
+    "title": "백합다방 물통",
+    "content": "백합다방의 온수통은 연탄을 갈아 끼우는 오후 네 시에는 쓸 수 없다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["모래곶"]
+  },
+  {
+    "title": "모래곶 통통배 승선",
+    "content": "모래곶 통통배는 조개창고 앞에서만 사람을 태운다. 바위계단에서는 짐만 내린다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["모래곶"]
+  },
+  {
+    "title": "해진운수 막차",
+    "content": "해진운수 막차는 해가 지기 전 오후 다섯 시에 모래곶을 떠난다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["모래곶"]
+  },
+  {
+    "title": "빈 성냥갑",
+    "content": "외상값을 못 낸 손님에게 돌려줄 돈은 계산대 아래 빈 성냥갑에 모은다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["mun-oksun"]
+  },
+  {
+    "title": "낡은 청동종",
+    "content": "고장 난 청동종을 고치지 못해 배에서는 양은주전자를 두드려 신호를 낸다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["jang-mangil"]
+  },
+  {
+    "title": "검표 도장",
+    "content": "분실한 검표 도장은 정류소 굴뚝 뒤 벽돌 틈에 떨어져 있다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["baek-gyeongja"]
+  },
+  {
+    "title": "파란 종이 제비",
+    "content": "떠난 누이에게 부치지 못한 편지를 파란 종이 제비로 접어 우편 가방 안에 넣었다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["no-haedam"]
+  }
+]

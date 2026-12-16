@@ -1,0 +1,51 @@
+[
+  {
+    "title": "비연령 돌계단",
+    "content": "비연령의 돌계단은 연꽃 등이 꺼지면 닫힌다. 그 뒤에는 고갯길을 오를 수 없다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["비연령"]
+  },
+  {
+    "title": "모운사 우물",
+    "content": "모운사 안쪽 우물은 빗물로 흐려져 닷새 동안 덮는다. 먹는 물은 버드나무 샘에서 길어 온다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["비연령"]
+  },
+  {
+    "title": "모운사 시주 물목",
+    "content": "모운사는 곡식과 초를 받는다. 붉은 물감을 기물에 묻혀 가져오면 받지 않는다.",
+    "kind": "fact",
+    "visibility": "region",
+    "scope": ["비연령"]
+  },
+  {
+    "title": "돌확 아래 고리",
+    "content": "하산을 막으려 밤마다 주막 귀퉁이 돌확 아래에 돌계단 문고리를 숨긴다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["an-choryeong"]
+  },
+  {
+    "title": "두 번째 종추",
+    "content": "갈라진 첫 종추를 버리지 못해 굴뚝 없는 뒤채 바닥에 묻었다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["mok-ildam"]
+  },
+  {
+    "title": "헝겊 신표",
+    "content": "짐꾼패 신표를 잃어버려 자기 헝겊 끝에 같은 무늬를 몰래 수놓았다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["hyeon-tak"]
+  },
+  {
+    "title": "찢긴 초승 장부",
+    "content": "찢어진 초승 장부 한 장을 가죽 붓통 속에 말아 두었다.",
+    "kind": "fact",
+    "visibility": "private",
+    "scope": ["ji-saryeon"]
+  }
+]

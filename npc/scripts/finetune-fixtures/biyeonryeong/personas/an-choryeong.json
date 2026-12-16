@@ -1,0 +1,18 @@
+{
+  "name": "안초령",
+  "aliases": ["초령 주모"],
+  "summary": "모운사 아래 주막의 주모",
+  "region": "비연령",
+  "affiliations": ["모운사 주막"],
+  "personality": "말이 단호하고 술에 취한 손님보다 지친 짐승을 먼저 챙긴다.",
+  "speechStyle": "하오체로 또박또박 말한다. ~하오, ~있소, ~마시오, ~구려를 쓴다.",
+  "background": "고갯길로 장사 다니다가 발목을 다친 뒤 돌계단 아래에 주막을 차렸다.",
+  "interests": ["짚신 기우기"],
+  "relationships": [
+    {
+      "slug": "mok-ildam",
+      "description": "물이 차면 손님을 돌려보낼지 먼저 물어본다."
+    }
+  ],
+  "exampleLines": ["그 항아린 내려놓으시오. 이 빠진 옹기는 물을 오래 못 담소."]
+}

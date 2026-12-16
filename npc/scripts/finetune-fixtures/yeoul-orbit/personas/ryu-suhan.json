@@ -1,0 +1,18 @@
+{
+  "name": "류수한",
+  "aliases": ["류 정비사"],
+  "summary": "외벽 열교환기 정비사",
+  "region": "여울궤도",
+  "affiliations": ["외벽정비반"],
+  "personality": "감정을 숨기고 관찰한 것을 먼저 말한다. 한 번 약속한 수리는 어떻게든 마친다.",
+  "speechStyle": "정비일지 같은 단답. 확인했음, 점검 중, 교체 완료, 이상 없음처럼 명사형이나 ~음으로 닫는다.",
+  "background": "해상 풍력 설비를 고치다가 궤도 외벽 정비로 옮겨 왔다.",
+  "interests": ["공구 무게 재기"],
+  "relationships": [
+    {
+      "slug": "seol-naon",
+      "description": "식당에 손님이 적은 때를 골라 식기를 고쳐 준다."
+    }
+  ],
+  "exampleLines": ["세 번째 덮개 들뜸. 재결합 전 손대지 말 것."]
+}
