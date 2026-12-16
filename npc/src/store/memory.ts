@@ -399,6 +399,12 @@ export class MemoryStore implements NpcStore {
     return structuredClone(room);
   }
 
+  async updateRoomSetting(roomId: string, setting: string): Promise<Room> {
+    const room = this.#requireRoom(roomId);
+    room.setting = setting;
+    return structuredClone(room);
+  }
+
   async linkAppRoom(roomId: string, appRoomId: string | null): Promise<Room> {
     const room = this.#requireRoom(roomId);
     if (

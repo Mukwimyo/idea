@@ -95,6 +95,7 @@ describe('MemoryStore D-026', () => {
     const other = await store.createRoom('부두');
     expect(room.app_room_id).toBeNull();
     expect(room.last_synced_sequence).toBe(0n);
+    expect((await store.updateRoomSetting(room.id, '아포칼립스')).setting).toBe('아포칼립스');
     await store.linkAppRoom(room.id, 'app-room');
     await expect(store.linkAppRoom(other.id, 'app-room')).rejects.toThrow('이미 다른 대화방');
     expect((await store.getRoomByAppRoomId('app-room'))?.id).toBe(room.id);

@@ -457,3 +457,104 @@ th:nth-child(2) {
     flex-basis: 100%;
   }
 }
+
+/* D-026 관리자 쓰기 기능 */
+button {
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: var(--surface);
+  font: inherit;
+  padding: 0.3rem 0.8rem;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+button.danger {
+  border-color: var(--danger);
+  background: var(--surface);
+  color: var(--danger);
+  margin-left: 0.5rem;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+input,
+select,
+textarea {
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+  margin-block: 0.6rem;
+}
+
+.inline-form label,
+.stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.inline-form .grow {
+  flex: 1 1 16rem;
+}
+
+.stacked {
+  margin-block: 0.6rem;
+}
+
+.stacked textarea {
+  width: 100%;
+}
+
+.plain-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+}
+
+.turn-status {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.turn-lines {
+  margin: 0;
+  padding: 0.6rem 0.6rem 0.6rem 2rem;
+  border-radius: 0.4rem;
+  background: var(--inset);
+}
+
+.rating {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
+.rating button {
+  padding: 0.1rem 0.5rem;
+}

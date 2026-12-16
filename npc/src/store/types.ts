@@ -235,6 +235,8 @@ export interface NpcStore {
   setPersonaWorld(personaId: string, worldId: string | null): Promise<Persona>;
   setKnowledgeWorld(itemId: string, worldId: string | null): Promise<KnowledgeItem>;
   setRoomWorld(roomId: string, worldId: string | null): Promise<Room>;
+  /** 방 설정(세계선·달라진 말투·상황, D-025 4). */
+  updateRoomSetting(roomId: string, setting: string): Promise<Room>;
   /** 한 앱 방은 NPC 방 하나에만 연결된다. null이면 연결을 끊는다. */
   linkAppRoom(roomId: string, appRoomId: string | null): Promise<Room>;
   getRoomByAppRoomId(appRoomId: string): Promise<Room | undefined>;

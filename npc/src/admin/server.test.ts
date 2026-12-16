@@ -72,11 +72,42 @@ describe('관리자 HTTP 서버', () => {
     },
   );
 
-  it.each(['/api/personas', '/'])('%s의 POST를 거절한다', async (path) => {
-    const response = await fetch(`${origin}${path}`, { method: 'POST' });
-    expect(response.status).toBe(405);
-    expect(response.headers.get('allow')).toBe('GET');
-    expect(await response.json()).toEqual({ error: 'GET 요청만 지원합니다.' });
+  it('API가 아닌 경로의 POST와 GET·POST 밖의 메서드를 거절한다', async () => {
+    const page = await fetch(`${origin}/`, { method: 'POST' });
+    expect(page.status).toBe(405);
+    const put = await fetch(`${origin}/api/personas`, { method: 'PUT' });
+    expect(put.status).toBe(405);
+    expect(put.headers.get('allow')).toBe('GET, POST');
+  });
+
+  it('POST는 JSON 본문만, 같은 Origin에서만 받는다', async () => {
+    const plain = await fetch(`${origin}/api/worlds`, { method: 'POST', body: '{}' });
+    expect(plain.status).toBe(415);
+    const foreign = await fetch(`${origin}/api/worlds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ slug: 'idea', name: '이데아' }),
+    });
+    expect(foreign.status).toBe(403);
+    const broken = await fetch(`${origin}/api/worlds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{',
+    });
+    expect(broken.status).toBe(400);
+    const created = await fetch(`${origin}/api/worlds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin },
+      body: JSON.stringify({ slug: 'idea', name: '이데아' }),
+    });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ slug: 'idea', name: '이데아' });
+    const readOnly = await fetch(`${origin}/api/personas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(readOnly.status).toBe(405);
   });
 
   it('정적 파일 디렉터리가 없으면 페이지 빌드 명령을 안내한다', async () => {

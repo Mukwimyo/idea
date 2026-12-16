@@ -5,6 +5,23 @@ import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { NpcStore } from '../store/types.js';
 import { handleAdminApi } from './api.js';
+import { handleControlApi } from './control.js';
+import type { AdminContext } from './control.js';
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = chunk as Buffer;
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) throw new RangeError('too large');
+    chunks.push(buffer);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  return text ? (JSON.parse(text) as unknown) : {};
+}
 
 export const ADMIN_HOST = '127.0.0.1';
 
@@ -79,7 +96,9 @@ function readPath(request: IncomingMessage): { url: URL; pathname: string } | un
 export function createAdminServer(
   store: NpcStore,
   webRoot = fileURLToPath(new URL('../../dist/web/', import.meta.url)),
+  options: Omit<Partial<AdminContext>, 'store'> = {},
 ) {
+  const context: AdminContext = { defaultAuthor: '관리자', ...options, store };
   const server = createServer({ requireHostHeader: false }, async (request, response) => {
     const address = server.address();
     const port = typeof address === 'object' ? address?.port : undefined;
@@ -91,17 +110,40 @@ export function createAdminServer(
     ) {
       return json(response, 403, { error: '허용되지 않은 Host입니다.' });
     }
-    if (request.method !== 'GET') {
-      response.setHeader('Allow', 'GET');
-      return json(response, 405, { error: 'GET 요청만 지원합니다.' });
+    const method = request.method ?? 'GET';
+    if (method !== 'GET' && method !== 'POST') {
+      response.setHeader('Allow', 'GET, POST');
+      return json(response, 405, { error: 'GET 또는 POST 요청만 지원합니다.' });
     }
     const path = readPath(request);
     if (!path) return json(response, 400, { error: '요청 경로를 읽을 수 없습니다.' });
+    const isApi = path.url.pathname === '/api' || path.url.pathname.startsWith('/api/');
+
+    let body: unknown;
+    if (method === 'POST') {
+      // 다른 사이트에서 보낸 요청을 막는다: JSON 본문만 받고(사전 확인 필요), Origin이 있으면 같아야 한다.
+      const origin = request.headers.origin;
+      if (!isApi) return json(response, 405, { error: 'POST는 API에만 쓸 수 있습니다.' });
+      if (origin !== undefined && origin !== `http://${hosts[0]}`) {
+        return json(response, 403, { error: '허용되지 않은 Origin입니다.' });
+      }
+      if (!request.headers['content-type']?.startsWith('application/json')) {
+        return json(response, 415, { error: 'JSON 본문(application/json)만 받습니다.' });
+      }
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        return error instanceof RangeError
+          ? json(response, 413, { error: '요청 본문이 너무 큽니다.' })
+          : json(response, 400, { error: '요청 본문이 올바른 JSON이 아닙니다.' });
+      }
+    }
 
     try {
-      if (path.url.pathname === '/api' || path.url.pathname.startsWith('/api/')) {
-        const { status, body } = await handleAdminApi(store, request.method, path.url);
-        json(response, status, body);
+      if (isApi) {
+        const control = await handleControlApi(context, method, path.url, body);
+        const { status, body: result } = control ?? (await handleAdminApi(store, method, path.url));
+        json(response, status, result);
       } else {
         await serveWeb(response, webRoot, path.pathname);
       }

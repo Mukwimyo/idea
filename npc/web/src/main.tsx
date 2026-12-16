@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PersonaList, PersonaPage } from './personas.js';
 import { RelationsPage } from './relations.js';
+import { WorldsPage } from './control.js';
 import { RoomList, RoomPage } from './rooms.js';
 import { applyTheme, readTheme, saveTheme } from './theme.js';
 import type { Theme } from './theme.js';
@@ -11,6 +12,7 @@ const menu = [
   { path: '/personas', label: '인물' },
   { path: '/relations', label: '관계도' },
   { path: '/rooms', label: '대화방' },
+  { path: '/worlds', label: '세계관' },
 ];
 
 function currentPath() {
@@ -22,6 +24,7 @@ function Page({ path }: { path: string }) {
   if (path === '/personas') return <PersonaList />;
   if (path === '/relations') return <RelationsPage />;
   if (path === '/rooms') return <RoomList />;
+  if (path === '/worlds') return <WorldsPage />;
   if (path.startsWith('/') && id && rest.length === 0) {
     if (section === 'personas') return <PersonaPage id={id} />;
     if (section === 'rooms') return <RoomPage id={id} />;

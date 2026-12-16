@@ -563,6 +563,10 @@ export class SupabaseStore implements NpcStore {
     return this.#updateRoom(roomId, { world_id: worldId }, '대화방 세계관 지정');
   }
 
+  async updateRoomSetting(roomId: string, setting: string): Promise<Room> {
+    return this.#updateRoom(roomId, { setting }, '방 설정 저장');
+  }
+
   async linkAppRoom(roomId: string, appRoomId: string | null): Promise<Room> {
     return this.#updateRoom(roomId, { app_room_id: appRoomId }, '앱 방 연결');
   }

@@ -1284,6 +1284,26 @@ Codex가 메모리 부족과 공용 브로커 대기로 시작하지 못해 Clau
 - 형식 검사에서 침묵 줄(`......`)은 허용한다(실제 역극에서 씀). D-021의 "화자 없는 줄"은 한 인물 JSON 출력이라 생기지 않고, 대신 다른 인물 이름표가 붙은 줄을 뺀다
 - 같은 말끝이 세 차례 이어지는 것(버릇)은 기록만 하고, 직전 줄과 똑같은 줄은 다시 생성 사유로 본다
 
+#### D-026-D 구현 메모 (2026-12-16, Claude 직접 구현)
+
+- 관리자 서버가 POST를 받는다. 다른 사이트에서 보내는 요청을 막으려고 JSON 본문(`application/json`)만 받고, `Origin` 머리글이 있으면 같은 주소여야 하며, 본문은 64KB까지다. 서버는 여전히 127.0.0.1에만 열린다
+- 쓰기 API는 `src/admin/control.ts`: 앱 방 목록·초대 코드 입장(`/api/app/rooms`), 방별 배치·상태값·설정·세계관·동기화·차례 생성/멈춤·지시(`/api/rooms/:id/...`), 평가(`/api/messages/:id/ratings`), 세계관 그룹(`/api/worlds`, `/api/personas/:slug/world`, `/api/knowledge/:id/world`)
+- 앱 연결·차례 생성 설정이 없으면 그 기능만 503으로 알리고 나머지는 그대로 쓴다
+- 화면: 대화방 목록 위 "역극 앱 연결", 대화방 화면의 "진행·배치와 상태값·방 설정·연출 지시", NPC 대사 옆 좋음/나쁨, 메뉴 "세계관"
+- 방 설정을 고치는 저장소 메서드 `updateRoomSetting`을 더했다
+- `.env.example`은 권한 규칙상 읽을 수 없어 갱신하지 못했다. 새 설정은 아래와 같다
+
+| 설정 | 기본값 | 뜻 |
+|---|---|---|
+| `APP_SUPABASE_URL`, `APP_SUPABASE_ANON_KEY` | 없음 | 역극 앱 Supabase 주소와 공개(anon) 키 |
+| `NPC_BOT_EMAIL`, `NPC_BOT_PASSWORD` | 없음 | 앱에 가입한 봇 계정 |
+| `ANTHROPIC_API_KEY` | 없음 | 없으면 차례 생성이 꺼진다 |
+| `NPC_MODEL_EXTRA`, `NPC_MODEL_MAJOR` | `claude-haiku-5-5`, `claude-sonnet-5-5` | 인물 `tier`별 모델 |
+| `NPC_TURN_EFFORT` | `low` | 생각 분량 |
+| `NPC_TURN_MAX_TOKENS`, `NPC_TURN_TIMEOUT_MS`, `NPC_TURN_HISTORY`, `NPC_TURN_KNOWLEDGE_CHARS` | 4000, 120000, 40, 1500 | |
+| `NPC_TYPING_BASE_MS`, `NPC_TYPING_PER_CHAR_MS`, `NPC_TYPING_MIN_MS`, `NPC_TYPING_MAX_MS`, `NPC_LINE_GAP_MIN_MS`, `NPC_LINE_GAP_MAX_MS` | 800, 120, 1500, 8000, 600, 1500 | D-024 시간 값 |
+| `NPC_ADMIN_AUTHOR` | `관리자` | 평가·지시에 남길 기본 이름 |
+
 #### 9. 사용자가 할 일 (구현 뒤 실제 연결할 때)
 
 1. 앱에서 봇 계정 가입(일반 가입, 이메일·비밀번호) → `.env`에 넣기
