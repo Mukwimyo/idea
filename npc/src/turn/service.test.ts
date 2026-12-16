@@ -101,7 +101,7 @@ describe('차례 서비스', () => {
     const { store, bridge, llm, deps, roomId, version } = await setup([
       '{"lines":["(공구를 내려놓으며) 왔어요?","마침 잘 왔네요."],"scene_note":"측정표","state_suggestion":{"mood":"반가움"}}',
     ]);
-    const prepared = await prepareTurn(deps, { roomId });
+    const prepared = await prepareTurn(deps, { roomId, promptVersion: 'turn-v1' });
     expect(prepared.plannedLines).toBe(2);
     expect(prepared.lines).toHaveLength(2);
     expect(prepared.stateSuggestion).toEqual({ mood: '반가움' });
@@ -135,7 +135,7 @@ describe('차례 서비스', () => {
 
     // 다음 차례: 올린 줄은 다시 복사하지 않고, 지난 연출 메모를 넘긴다.
     bridge.addHumanMessage('측정표?');
-    await prepareTurn(deps, { roomId });
+    await prepareTurn(deps, { roomId, promptVersion: 'turn-v1' });
     expect((await store.listMessages(roomId)).map((row) => row.content)).toEqual([
       '미나, 있어?',
       '(공구를 내려놓으며) 왔어요?',
@@ -143,6 +143,20 @@ describe('차례 서비스', () => {
       '측정표?',
     ]);
     expect(llm.requests[1]!.messages[1]!.content).toContain('## 지난 차례의 연출 메모\n측정표');
+  });
+
+  it('기본은 turn-v2: 사람 대사 길이로 목표 글자 수를 주고 버전을 기록한다', async () => {
+    const { llm, deps, roomId } = await setup([
+      '{"lines":["(웃으며) 왔어요?","(앉으며) 앉아요."],"scene_note":"반가움"}',
+      '{"lines":["왔어요?","앉아요."],"scene_note":"반가움"}',
+    ]);
+    const prepared = await prepareTurn(deps, { roomId });
+    // '미나, 있어?' 6자 × 1.5 = 9 → 최소 20자
+    expect(llm.requests[0]!.messages[1]!.content).toContain('줄마다 20자 안팎');
+    expect(prepared.generation.prompt_version).toBe('turn-v2');
+    // 행동 머리말이 많으면 한 번 더 생성한다.
+    expect(prepared.attempts).toBe(2);
+    expect(prepared.lines).toEqual(['왔어요?', '앉아요.']);
   });
 
   it('형식 문제가 있으면 한 번 더 생성하고, 그래도 걸리면 걸린 줄만 뺀다', async () => {

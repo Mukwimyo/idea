@@ -1,7 +1,9 @@
 import type { PersonaProfile, SceneState } from '../persona/types.js';
 import type { Directive, KnowledgeItem, World } from '../store/types.js';
 
-export const TURN_PROMPT_VERSION = 'turn-v1';
+export const turnPromptVersions = ['turn-v1', 'turn-v2'] as const;
+export type TurnPromptVersion = (typeof turnPromptVersions)[number];
+export const TURN_PROMPT_VERSION: TurnPromptVersion = 'turn-v2';
 export const TURN_PROMPT_FORMAT = 'turn';
 
 export interface HistoryLine {
@@ -20,7 +22,53 @@ export interface TurnPromptInput {
   lastSceneNote: string | null;
   history: HistoryLine[];
   plannedLines: number;
+  /** 기본은 TURN_PROMPT_VERSION. */
+  version?: TurnPromptVersion;
+  /** turn-v2: 한 줄 목표 글자 수 (D-027 1). */
+  targetChars?: number;
 }
+
+/** 사람의 최근 대사 길이로 한 줄 목표 글자 수를 정한다 (D-027 1). */
+export function targetLineChars(humanLines: string[]): number {
+  const lengths = humanLines
+    .slice(-6)
+    .map((line) => [...line.trim()].length)
+    .filter((length) => length > 0)
+    .sort((a, b) => a - b);
+  if (lengths.length === 0) return 40;
+  const middle = Math.floor(lengths.length / 2);
+  const median =
+    lengths.length % 2 ? lengths[middle]! : (lengths[middle - 1]! + lengths[middle]!) / 2;
+  return Math.min(80, Math.max(20, Math.round(median * 1.5)));
+}
+
+/** 형식 검사의 한 줄 상한 (D-027 1). */
+export function maxLineChars(targetChars: number): number {
+  return Math.min(150, Math.max(60, Math.round(targetChars * 2.5)));
+}
+
+const formatV1 = (plannedLines: number) => [
+  `- 이번 차례는 정확히 ${plannedLines}줄이다. 같은 생각을 잘게 쪼갠 줄은 하나로 센다. 줄은 숨 고르기·화제·감정이 바뀔 때만 나눈다.`,
+  '- 행동은 괄호로 쓴다: (공구를 내려놓으며). 별표·따옴표는 쓰지 않는다.',
+  '- 말을 끝맺으면 마침표, 흐려지면 말줄임표. 모든 줄을 같은 부호로 끝내지 않는다. 침묵은 "......" 한 줄로 쓸 수 있다.',
+  '- 이름표("이름:")를 붙이지 않는다. 직전 차례의 표현·말버릇·호칭을 되풀이하지 않는다.',
+  '- 차례 끝을 되묻기로 마무리하는 버릇을 피한다. 인물의 목표가 있으면 스스로 화제를 꺼내거나 밀고 나간다.',
+  '- 상태(피곤함·기분)는 설명하지 말고 행동과 말투로 드러낸다.',
+  '- 설정에 없는 사실은 지어내지 않는다. 모르면 모른다고 하거나 흐릿하게 둔다.',
+];
+
+const formatV2 = (plannedLines: number, targetChars: number) => [
+  '- 인물의 말투 설정을 무엇보다 먼저 지킨다. 말투에 적힌 습관(비유·호칭·말끝)이 대사에 실제로 묻어나야 한다.',
+  `- 이번 차례는 정확히 ${plannedLines}줄이다. 같은 생각을 잘게 쪼갠 줄은 하나로 센다. 줄은 숨 고르기·화제·감정이 바뀔 때만 나눈다.`,
+  `- 메신저 채팅이다. 한 줄은 ${targetChars}자 안팎으로 짧게 쓴다. 상대가 짧게 말하면 짧게 받는다.`,
+  '- 대부분의 차례는 행동 묘사 없이 말만으로 충분하다. 행동은 말로는 안 되는 순간에만, 한 차례에 많아야 한 줄, 괄호로 짧게: (공구를 내려놓으며). 줄을 행동으로 시작하는 버릇을 만들지 않는다. 별표·따옴표는 쓰지 않는다.',
+  '- 말을 끝맺으면 마침표, 흐려지면 말줄임표. 말줄임표를 버릇처럼 붙이지 않는다. 침묵은 "......" 한 줄로 쓸 수 있다.',
+  '- 이름표("이름:")를 붙이지 않는다. 최근 차례에 쓴 표현·화제·소품을 되풀이하지 않는다. 상대가 다른 화제를 꺼내면 그쪽을 따라간다.',
+  '- 차례 끝을 되묻기로 마무리하는 버릇을 피한다.',
+  '- 상태(피곤함·기분)는 설명하지 말고 말투로 드러낸다.',
+  '- "아는 것"은 상대가 묻거나 상황이 꼭 필요로 할 때만 꺼낸다. 지식을 쓰려고 대사를 만들지 않는다.',
+  '- 설정에 없는 사실은 지어내지 않는다. 모르면 모른다고 하거나 흐릿하게 둔다.',
+];
 
 const traitLabels: Record<string, [string, string]> = {
   initiative: ['주도성', '1=묻는 말에만 답함, 5=먼저 화제를 꺼냄'],
@@ -39,9 +87,14 @@ function list(items: (string | undefined | false)[]): string {
   return items.filter(Boolean).join('\n');
 }
 
-/** 차례 생성 프롬프트 turn-v1 (D-026 4-4). D-020·D-021·D-024 교훈을 형식 지시에 담는다. */
+/**
+ * 차례 생성 프롬프트. turn-v1(D-026 4-4)은 D-020·D-021·D-024 교훈을 형식 지시에 담았고,
+ * turn-v2(D-027)는 실측한 버릇(행동 머리말·긴 줄·소재 반복·지식 끼워 넣기)을 고친다.
+ */
 export function buildTurnPrompt(input: TurnPromptInput): { system: string; user: string } {
   const { profile, sceneState } = input;
+  const v2 = (input.version ?? TURN_PROMPT_VERSION) === 'turn-v2';
+  const targetChars = input.targetChars ?? 40;
   const name = profile.name;
   const traits = Object.entries(profile.traits ?? {})
     .map(([key, value]) => {
@@ -60,21 +113,15 @@ export function buildTurnPrompt(input: TurnPromptInput): { system: string; user:
     `너는 메신저형 실시간 역극에서 "${name}" 한 사람만 연기한다. 다른 참여자의 대사·행동·생각은 절대 쓰지 않는다.`,
     section(
       '형식',
-      list([
-        `- 이번 차례는 정확히 ${input.plannedLines}줄이다. 같은 생각을 잘게 쪼갠 줄은 하나로 센다. 줄은 숨 고르기·화제·감정이 바뀔 때만 나눈다.`,
-        '- 행동은 괄호로 쓴다: (공구를 내려놓으며). 별표·따옴표는 쓰지 않는다.',
-        '- 말을 끝맺으면 마침표, 흐려지면 말줄임표. 모든 줄을 같은 부호로 끝내지 않는다. 침묵은 "......" 한 줄로 쓸 수 있다.',
-        '- 이름표("이름:")를 붙이지 않는다. 직전 차례의 표현·말버릇·호칭을 되풀이하지 않는다.',
-        '- 차례 끝을 되묻기로 마무리하는 버릇을 피한다. 인물의 목표가 있으면 스스로 화제를 꺼내거나 밀고 나간다.',
-        '- 상태(피곤함·기분)는 설명하지 말고 행동과 말투로 드러낸다.',
-        '- 설정에 없는 사실은 지어내지 않는다. 모르면 모른다고 하거나 흐릿하게 둔다.',
-      ]),
+      list(v2 ? formatV2(input.plannedLines, targetChars) : formatV1(input.plannedLines)),
     ),
     section(
       '출력',
       [
         'JSON 객체 하나만 출력한다. 다른 말은 쓰지 않는다.',
-        '{"lines": ["줄", ...], "scene_note": "다음 흐름과 속마음 메모(참여자에게 안 보임)", "state_suggestion": {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수} 또는 null}',
+        v2
+          ? '{"lines": ["줄", ...], "scene_note": "속마음 메모", "state_suggestion": {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수} 또는 null}\nscene_note는 비우지 않는다. 참여자에게 안 보이는 속마음 한두 문장이다: 지금 상대를 어떻게 보는지, 무엇을 숨기거나 신경 쓰는지. "다음에 ~로 넘어간다" 같은 화제 계획은 쓰지 않는다.'
+          : '{"lines": ["줄", ...], "scene_note": "다음 흐름과 속마음 메모(참여자에게 안 보임)", "state_suggestion": {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수} 또는 null}',
         'state_suggestion은 이번 차례로 상태가 바뀌었을 때만 채운다. 속 공개 단계는 계기(신뢰가 쌓임, 추궁, 실수)가 있을 때만 하나 올린다.',
       ].join('\n'),
     ),
@@ -125,7 +172,12 @@ export function buildTurnPrompt(input: TurnPromptInput): { system: string; user:
       '연출 지시 (참여자 몰래 받은 것. 대사로 드러내지 말고 몇 차례 안에 자연스러운 계기를 만들어 따른다)',
       input.directives.map((row) => `- ${row.content}`).join('\n'),
     ),
-    section('지난 차례의 연출 메모', input.lastSceneNote ?? ''),
+    section(
+      v2
+        ? '지난 차례의 속마음 메모 (참고만 한다. 상대가 다른 데로 가면 버린다)'
+        : '지난 차례의 연출 메모',
+      input.lastSceneNote ?? '',
+    ),
     section(
       '최근 대화 (오래된 것부터)',
       input.history
@@ -134,7 +186,9 @@ export function buildTurnPrompt(input: TurnPromptInput): { system: string; user:
         )
         .join('\n') || '(아직 대화가 없다. 장면을 연다.)',
     ),
-    `이제 ${name}의 차례다. ${input.plannedLines}줄로 JSON을 출력한다.`,
+    v2
+      ? `이제 ${name}의 차례다. 마지막 말에 반응해 ${input.plannedLines}줄, 줄마다 ${targetChars}자 안팎으로 JSON을 출력한다.`
+      : `이제 ${name}의 차례다. ${input.plannedLines}줄로 JSON을 출력한다.`,
   ]
     .filter(Boolean)
     .join('\n\n');

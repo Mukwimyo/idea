@@ -21,8 +21,14 @@ import type { LineProblem } from './check.js';
 import type { TurnConfig } from './config.js';
 import { pickLineCount } from './lines.js';
 import { parseTurnOutput } from './parse.js';
-import { buildTurnPrompt, TURN_PROMPT_FORMAT, TURN_PROMPT_VERSION } from './prompt.js';
-import type { HistoryLine } from './prompt.js';
+import {
+  buildTurnPrompt,
+  maxLineChars,
+  targetLineChars,
+  TURN_PROMPT_FORMAT,
+  TURN_PROMPT_VERSION,
+} from './prompt.js';
+import type { HistoryLine, TurnPromptVersion } from './prompt.js';
 
 type NpcParticipant = Extract<DialogueParticipant, { persona_id: string }>;
 
@@ -69,7 +75,13 @@ function nameOf(participant: DialogueParticipant): string {
  */
 export async function prepareTurn(
   deps: TurnDeps,
-  input: { roomId: string; personaId?: string },
+  input: {
+    roomId: string;
+    personaId?: string;
+    /** 비교용: 설정 대신 이 버전·줄 수로 만든다 (D-027 4). */
+    promptVersion?: TurnPromptVersion;
+    plannedLines?: number;
+  },
 ): Promise<PreparedTurn> {
   const { store, bridge, llm, config } = deps;
   const now = deps.now ?? (() => new Date());
@@ -126,8 +138,17 @@ export async function prepareTurn(
     ? ((await store.getGeneration(lastFirstLine.id))?.scene_note ?? null)
     : null;
   const recentLines = own.slice(-12).map((message) => message.content);
+  const humanLines = recentMessages
+    .filter((message) => {
+      const participant = participants.find((row) => row.id === message.participant_id);
+      return participant?.persona_id === null && participant.app_character_id !== null;
+    })
+    .map((message) => message.content);
+  const promptVersion = input.promptVersion ?? config.promptVersion ?? TURN_PROMPT_VERSION;
+  const v2 = promptVersion === 'turn-v2';
+  const targetChars = targetLineChars(humanLines);
 
-  const plannedLines = pickLineCount(profile.traits?.talkativeness, random);
+  const plannedLines = input.plannedLines ?? pickLineCount(profile.traits?.talkativeness, random);
   const prompt = buildTurnPrompt({
     world,
     roomSetting: room.setting,
@@ -138,6 +159,8 @@ export async function prepareTurn(
     lastSceneNote,
     history,
     plannedLines,
+    version: promptVersion,
+    targetChars,
   });
   const model = profile.tier === 'major' ? config.modelMajor : config.modelExtra;
 
@@ -169,6 +192,7 @@ export async function prepareTurn(
       planned: plannedLines,
       speakerName: profile.name,
       recentLines,
+      ...(v2 ? { maxChars: maxLineChars(targetChars), limitActions: true } : {}),
     });
     if (!result.retry || attempts >= 2) break;
     feedback = `\n\n(이전 출력의 문제: ${result.problems
@@ -198,7 +222,7 @@ export async function prepareTurn(
       history_message_ids: recentMessages.map((message) => message.id),
       memory_ids: [],
       prompt_format: TURN_PROMPT_FORMAT,
-      prompt_version: TURN_PROMPT_VERSION,
+      prompt_version: promptVersion,
       provider: llm.name,
       model: response.model,
       options: response.options,

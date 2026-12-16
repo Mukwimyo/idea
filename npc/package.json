@@ -23,7 +23,8 @@
     "knowledge": "tsx src/cli/knowledge.ts",
     "memory": "tsx src/cli/memory.ts",
     "chat": "tsx src/cli/chat.ts",
-    "admin": "tsx src/admin/main.ts"
+    "admin": "tsx src/admin/main.ts",
+    "turn:compare": "tsx src/cli/turn-compare.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

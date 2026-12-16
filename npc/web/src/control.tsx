@@ -161,6 +161,7 @@ function TurnStatus({ turn }: { turn: TurnSummary }) {
         {turn.speaker} · {turn.state === 'posting' ? '올리는 중' : '끝남'} · {turn.planned_lines}줄
         계획
         {turn.attempts > 1 && ' · 다시 생성함'}
+        {turn.prompt_version && ` · ${turn.prompt_version}`}
         {turn.stopped && ` · ${stopLabels[turn.stopped.reason] ?? turn.stopped.reason}`}
       </p>
       <ol className="turn-lines">

@@ -136,6 +136,7 @@ function summarizeStatus(status: TurnStatus) {
         speaker: prepared.speaker.persona.version.profile.name,
         lines: prepared.lines,
         planned_lines: prepared.plannedLines,
+        prompt_version: prepared.generation.prompt_version ?? null,
         scene_note: prepared.sceneNote,
         state_suggestion: prepared.stateSuggestion,
         problems: prepared.problems,

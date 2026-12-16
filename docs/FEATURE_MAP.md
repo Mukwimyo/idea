@@ -87,4 +87,4 @@
 - 별도 모듈. 역극 앱에는 봇 계정으로만 접속한다(D-026, 앱 코드·스키마 변경 없음). 설계 `npc/docs/DESIGN.md`, 진행 `npc/docs/PROGRESS.md`
 - LLM 호출 `npc/src/llm/`, 인물 `persona/`, 지식 `knowledge/`, 대화 `dialogue/`, 기억 `memory/`, 저장소 `store/`, CLI `cli/`
 - 관리자 페이지 `npc/src/admin/`(API, 쓰기는 `control.ts`) + `npc/web/`(화면), `npm run admin`
-- 역극 앱 연결 `npc/src/app-bridge/`(봇 로그인·메시지 복사·줄 올리기·입력 중 표시), 차례 생성 `npc/src/turn/`(Claude API `llm/anthropic.ts`)
+- 역극 앱 연결 `npc/src/app-bridge/`(봇 로그인·메시지 복사·줄 올리기·입력 중 표시), 차례 생성 `npc/src/turn/`(Claude API `llm/anthropic.ts`, 프롬프트 turn-v1·v2, 버전 비교 `npm run turn:compare`)

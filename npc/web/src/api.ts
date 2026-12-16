@@ -116,6 +116,7 @@ export type TurnSummary =
       speaker: string;
       lines: string[];
       planned_lines: number;
+      prompt_version: string | null;
       scene_note: string | null;
       state_suggestion: CastMember['scene_state'] | null;
       problems: LineProblem[];
