@@ -13,7 +13,9 @@ export async function requestJson(
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
   const { baseUrl, apiKey } = config;
-  const headers = new Headers({ 'Content-Type': 'application/json' });
+  // 공급자별 머리글(예: Claude API의 x-api-key)을 유지한다.
+  const headers = new Headers(init.headers);
+  headers.set('Content-Type', 'application/json');
   if (apiKey) headers.set('Authorization', `Bearer ${apiKey}`);
 
   let response: Response;

@@ -1276,6 +1276,14 @@ Codex가 메모리 부족과 공용 브로커 대기로 시작하지 못해 Clau
 - `save_generated_turn`은 첫 줄을 넣은 뒤 생성 기록을 만들고 첫 줄에 `generation_id`·`line_index` 0을 채운다. 두 번째 줄부터는 `add_message`에 `generation_id`·`line_index`를 넘긴다
 - 동기화 위치는 `advanceSyncedSequence(방, 기대값, 새 값)`로 기대값이 맞을 때만 옮긴다(동시에 두 번 복사하지 않게)
 
+#### D-026-B·C 구현 메모 (2026-12-16, Claude 직접 구현)
+
+- 앱 연결: `src/app-bridge/`(AppBridge·SupabaseAppBridge·postLines·syncAppMessages). 동기화는 `chat`·`narration`만 복사하고, 사람 캐릭터는 앱 캐릭터마다, 나레이션은 보낸 사람마다 참여자 하나로 둔다. 지운 앱 메시지는 위치만 넘긴다
+- 차례: `src/turn/`(prepareTurn·executeTurn·TurnRunner). 첫 줄을 올린 직후 `saveGeneratedTurn`, 다음 줄부터 `addMessage(generation_id, line_index)`
+- **Claude API 확인(2026-12-16 공식 문서)**: Claude 5.5 모델은 `temperature`·`top_p`·`top_k`를 보내면 400 오류다. 그래서 차례 생성은 샘플링 값을 보내지 않고 `output_config.effort`(기본 `low`)로만 조절한다. 생각 토큰도 `max_tokens`에 들어가므로 기본 4000. 응답의 생각 블록은 버린다
+- 형식 검사에서 침묵 줄(`......`)은 허용한다(실제 역극에서 씀). D-021의 "화자 없는 줄"은 한 인물 JSON 출력이라 생기지 않고, 대신 다른 인물 이름표가 붙은 줄을 뺀다
+- 같은 말끝이 세 차례 이어지는 것(버릇)은 기록만 하고, 직전 줄과 똑같은 줄은 다시 생성 사유로 본다
+
 #### 9. 사용자가 할 일 (구현 뒤 실제 연결할 때)
 
 1. 앱에서 봇 계정 가입(일반 가입, 이메일·비밀번호) → `.env`에 넣기
