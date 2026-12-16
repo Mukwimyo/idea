@@ -1102,7 +1102,7 @@ npm run web:dev     # 페이지 개발 서버(5173, /api는 5174로 프록시). 
 
 구분: **기존 개선** (D-003 "봇으로 접속"을 구체화한다).
 
-1. **쓰기 경로: 앱 쪽 NPC 전용 Edge Function** (신규, `supabase/functions/`에 추가)
+1. **쓰기 경로: 앱 쪽 NPC 전용 Edge Function** (신규, `supabase/functions/`에 추가) — **(2026-12-16) D-026 2에서 보류, 봇 계정 로그인으로 바꿈**
    - NPC 실행기는 앱 DB에 직접 쓰지 않는다. 서비스 키를 NPC 쪽에 두지 않고, NPC 전용 비밀 토큰으로 이 함수만 부른다
    - 함수가 하는 일은 두 가지로 좁힌다: NPC 대사 한 줄 올리기, 방의 입력 중 상태 켜고 끄기(D-024)
    - 함수가 확인할 것: 토큰, NPC를 허용한 방인지, 글자 수 상한, 짧은 시간 안 과다 호출
@@ -1128,7 +1128,7 @@ npm run web:dev     # 페이지 개발 서버(5173, /api는 5174로 프록시). 
    - 앱의 입력 중 상태는 5초 뒤 만료되므로 긴 줄은 3초마다 다시 켠다
    - 방이 `show_typing_indicator`를 껐으면 표시는 하지 않고 시간만 기다린다
 4. **줄 사이 간격**: 한 줄을 올린 뒤 0.6~1.5초 쉬고 다음 줄의 입력 중 표시를 시작한다
-5. **사람이 우선이다** (D-021 결정 2 그대로): 입력 중 표시 도중 사람이 입력을 시작하면 NPC 표시를 끄고 남은 줄을 멈춘다. 앱의 입력 중 상태는 방마다 하나라 둘이 겹치지 않는다
+5. **사람이 우선이다** (D-021 결정 2 그대로): 입력 중 표시 도중 사람이 입력을 시작하면 NPC 표시를 끄고 남은 줄을 멈춘다. (2026-12-16 정정, D-026 1) 입력 중 상태는 멤버 행마다 있고 앱 화면이 마지막 갱신 하나만 보여 준다. 사람이 입력 중이면 NPC가 표시를 켜지 않으므로 겹치지 않는다
 6. 숫자(분포·시간)는 설정 값으로 두고, 실제 역극에서 거슬리면 D-022 순환으로 조정한다
 
 ### D-025 세계관 그룹 — 확정 (2026-12-16, 사용자: "세계관을 공유하는 방을 그룹으로 묶는 시스템도 필요해")
@@ -1146,6 +1146,132 @@ npm run web:dev     # 페이지 개발 서버(5173, /api는 5174로 프록시). 
 4. 같은 인물이 방마다 다르게 행동하는 것(위슬리: 위키 존댓말 ↔ 아포칼립스 방 반말)은 방 설정이 그룹 정사를 덮어쓰는 방식으로 처리한다
 5. **저장과 관리는 NPC 쪽에 둔다**: `npc` 스키마에 그룹 표와 "앱 방 ID → 그룹" 연결을 두고 관리자 페이지에서 고친다. 앱은 바꾸지 않는다. 앱 화면에 그룹을 보여 줄 필요가 생기면 별도 설계·승인
 6. 인물·지식 표에 그룹 칸이 필요하므로 ①-a 데이터 설계에 함께 넣는다
+
+### D-026 ①-a 수동 호출 연동 설계 — 확정 (2026-12-16, 사용자: "추천대로 그냥 쭉 진행해")
+
+구분: **기존 개선** (D-003 봇 접속, D-016 관리자 페이지, R-005 평가 기록을 역극 앱 연동으로 넓힌다). 세계관 그룹 표와 Claude API 공급자는 **신규**.
+
+범위: 관리자 페이지에서 사람이 버튼을 눌러 NPC 차례를 만들고, 역극 앱 방에 D-024 규칙대로 올린다. 자동 차례 판단(①-b), 역극 앱 안 버튼·패널, 세션 후 요약은 범위 밖이다.
+
+#### 1. 앱 스키마 확인 결과 (2026-12-16, `supabase/migrations/` 읽기)
+
+- `messages.user_id`는 `auth.users`를 참조한다 → NPC 대사에도 **앱 사용자 계정 하나(봇)가 꼭 필요하다**. 발신 캐릭터는 `messages.character_id`(봇이 소유한 `characters`)로 표시된다
+- 보내기는 `send_room_message` RPC(보안 정의자 함수)로 한다. 이 함수가 방 멤버 여부, 캐릭터 소유, 글자 수(최대 200,000자), `client_message_id` 중복을 이미 확인한다(`202609140001`, 효과 키 인자가 붙은 판은 `202609160001`)
+- 입력 중 표시는 **멤버 행마다** 있다(`room_members.is_typing`·`typing_char_name`·`typing_character_id`·`typing_expires_at`). 본인 행은 RLS로 고칠 수 있다. 앱 화면은 다른 멤버의 마지막 갱신 하나만 보여 준다(`src/pages/Room.jsx:529`) → D-024 3·5의 "방마다 하나"를 "화면에 하나"로 바로잡는다
+- 다른 사람이 캐릭터 이름·이미지를 보려면 그 캐릭터가 그 방의 `room_characters`에 있어야 한다(RLS "Users can view available characters")
+- 읽음 표시는 `room_read_cursors`로 센다(`Room.jsx:1829`). 봇이 커서를 만들지 않으면 "읽음" 수에 들어가지 않는다
+- 푸시(`supabase/functions/send-push`)는 보낸 사람을 뺀 멤버에게 간다. 사람에게는 NPC 대사 알림이 가고(의도대로), 봇은 구독이 없어 아무것도 받지 않는다
+
+결론: **앱 마이그레이션도, 앱 코드 변경도 필요 없다.**
+
+#### 2. 앱 연결: 봇 계정 로그인 — D-023 1번 변경
+
+D-023 1번(NPC 전용 Edge Function)은 **보류**하고, NPC 실행기가 봇 계정으로 일반 로그인(anon 키 + 이메일·비밀번호)해서 기존 경로를 쓴다.
+
+- 이유: Edge Function을 두어도 봇 계정은 따로 있어야 한다(위 1). 그러면 함수가 하는 일(멤버 확인, 글자 수, 중복)은 `send_room_message`와 RLS가 이미 한다. 서비스 키를 NPC 쪽에 두지 않는다는 D-023의 목적은 봇 로그인으로도 지켜진다. 배포·비밀 관리가 하나 줄어든다
+- **허용한 방 = 봇이 멤버인 방**. RLS 때문에 봇은 자기가 들어간 방만 읽고 쓸 수 있다. 방에 NPC를 들이려면 사람이 초대 코드를 관리자 페이지에 넣어 봇을 입장시키고, 빼려면 관리자 페이지에서 "방 나가기"를 한다
+- 잃는 것: 짧은 시간 과다 호출 제한, 봇 권한 좁히기(봇은 일반 사용자처럼 방 설정을 바꾸거나 방을 만들 수 있다). 과다 호출은 실행기 안에서 막는다(아래 5). 2인 취미 운영에서는 받아들인다
+- Edge Function으로 돌아갈 조건: 실행기를 서버로 옮길 때(D-003 상용화), 봇 권한을 좁혀야 할 때, 앱 쪽에서 호출 제한을 강제해야 할 때
+
+봇 쪽 동작:
+
+| 할 일 | 방법 |
+|---|---|
+| 방 입장 | 먼저 봇 캐릭터가 하나 있어야 한다(함수가 소유한 활성 캐릭터를 요구). `join_room_with_invite(초대 코드, 그 캐릭터 id, client_message_id)` — 멤버 행과 `room_characters`를 함께 만든다. `client_message_id`를 null로 주면 입장 메시지("~님이 대화방에 들어왔어요.")를 남기지 않는다. 기본은 null(조용히 입장) |
+| NPC 캐릭터 | 봇 계정의 `characters` 행(이름·색·이미지). 관리자 페이지에서 인물(persona)마다 하나씩 만들고 `replace_room_character_pool`로 그 방의 캐릭터 목록에 넣는다 |
+| 읽기 | `messages`(sequence_no 순), `room_members`(사람의 입력 중 상태), `rooms.show_typing_indicator` |
+| 대사 올리기 | `send_room_message`, type `chat`. `client_message_id`는 (생성 id, 줄 번호)에서 만든 UUID v5라서 다시 시도해도 두 번 올라가지 않는다 |
+| 입력 중 표시 | 봇 자기 `room_members` 행을 갱신(D-024 3). 끝나거나 멈추면 끈다 |
+| 읽음 커서 | 만들지 않는다 |
+
+RPC 인자 판(5개/6개)은 구현할 때 운영 DB에서 확인하고, 둘 다 있으면 6개 판(`p_effect_key` = null)을 쓴다.
+
+#### 3. NPC 데이터 (`npc` 스키마, IDEA WIKI)
+
+마이그레이션 하나(`npc/supabase/migrations/`)로 추가한다. 적용은 사용자 확인 뒤에 한다(npc AGENTS.md).
+
+| 변경 | 내용 | 근거 |
+|---|---|---|
+| `npc.worlds` 신규 | `id`, `slug`(unique), `name`, `description`, `wiki_source jsonb null`(자리만), `created_at` | D-025 |
+| `npc.personas.world_id` | null 허용 FK. null이면 어느 그룹에도 안 속한 인물 | D-025 6 |
+| `npc.knowledge_items.world_id` | null 허용 FK | D-025 6 |
+| `npc.rooms` 칸 추가 | `world_id`(null 허용), `app_room_id uuid unique null`(연결된 앱 방), `last_synced_sequence bigint not null default 0` | D-025 1·5 |
+| `npc.room_participants` 칸 추가 | `app_user_id uuid null`, `app_character_id uuid null`, `scene_state jsonb not null default '{}'`. 사람 참여자는 앱 캐릭터마다 한 행(`user_name` = 캐릭터 이름) | 방별 상태값 |
+| `npc.messages` 칸 추가 | `app_message_id uuid unique null`, `app_sequence_no bigint null`, `generation_id uuid null`(차례의 모든 줄), `line_index smallint null` | D-022 4 |
+| `npc.generations` 칸 추가 | `prompt_version text not null default ''`, `scene_note text null`(숨은 연출 메모), `planned_lines smallint null`. `message_id`는 그 차례의 첫 줄을 가리킨다(기존 1:1 제약 유지) | D-020 장치 2, D-024 1 |
+| `npc.ratings` 칸 추가 | `rater text not null default ''`, `cause text null check (cause in ('format','habit','persona','fact','flow'))` | D-022 1·2 |
+| `npc.directives` 신규 | `id`, `room_id`, `persona_id null`(null = 방 전체), `author text`, `content`, `created_at`, `resolved_at null` | D-021 4 |
+| `npc.app_characters` 신규 | `persona_id` PK, `app_character_id uuid unique` — 인물과 봇 캐릭터 연결 | 위 2 |
+
+동기화: 차례를 만들 때마다 앱 메시지 중 `last_synced_sequence` 뒤의 것을 `npc.messages`로 복사한다. 사람 메시지도 복사해야 생성 기록의 `history_message_ids`와 나중 기억 요약(③)이 앱 메시지를 가리킬 수 있다. 내용은 사용자가 봇을 들인 방만 복사한다(봇이 멤버인 방만 읽히므로 자동으로 지켜진다).
+
+인물 설정(`persona_versions.profile`)에 엑스트라 칸을 더한다. 모두 선택 칸이라 기존 인물은 그대로 읽힌다. 검사는 `src/persona/`에서 한다.
+
+| 칸 | 값 | 근거 |
+|---|---|---|
+| `tier` | `extra` \| `major` → 모델 Haiku / Sonnet | D-020 |
+| `goal` | 장면 밖 목표 한 줄 | D-021 3 |
+| `surface`, `inner` | 겉과 속 | D-021 미결정 → 시험 통과 |
+| `flaw` | 결점 | 〃 |
+| `reveal_stages` | 속을 드러내는 순서 문장 배열. 계기(신뢰 상승·추궁·실수)가 있을 때 한 단계씩 | D-021 후속 시험 |
+| `traits` | 1~5 정수: `initiative`(주도성), `stubbornness`(고집), `talkativeness`(말 수 → 줄 수 분포), `silence`(침묵 빈도), `wariness`(경계심), `expressiveness`(감정 노출) | D-021 5, D-024 1 |
+| `voice` | 말투 설명(참고 대사 원문 대신) | D-020 교훈 |
+
+방별 `scene_state`: `mood`, `fatigue`(1~5), `reveal_stage`(0부터), `note`(자유). 관리자 페이지에서 고치고, 생성 결과가 바꾸자고 하면 제안만 보여 준다(자동 반영 없음).
+
+#### 4. 차례 생성 (실행기)
+
+1. 앱 메시지 동기화(위 3), 최근 40개를 문맥으로 쓴다
+2. 말할 인물: 관리자가 고른다. 고르지 않으면 그 방에 배치된 NPC 중 최근에 말 안 한 쪽
+3. 줄 수 N을 뽑는다: D-024 1 기본 분포를 `talkativeness`로 옮긴다(3이 기본, 1당 확률 일부를 한 칸씩 이동, 최대 4줄). 시드를 받아 시험에서 재현할 수 있게 순수 함수로 둔다
+4. 프롬프트 `turn-v1`: 세계관 그룹 정사(인물·지식) → 방 설정 → 인물 설정·상태값 → 미해결 지시(연출 지시로, 채팅에 안 나오게) → 직전 연출 메모 → 최근 메시지 → 형식 지시(D-021 피드백 4개, D-024 "이번 차례는 N줄, 같은 생각을 쪼갠 줄은 하나로 센다") → 출력: 대사 줄들 + 숨은 연출 메모 + 상태 변화 제안(선택). 출력 형식은 JSON 한 덩어리
+5. 모델: `tier`가 `extra`면 `claude-haiku-5-5`, `major`면 `claude-sonnet-5-5`. 설정으로 바꿀 수 있다
+6. 형식 검사(코드): 화자 없는 줄·깨진 글자(U+FFFD)·따옴표로 감싼 대사·한 줄 150자 또는 3문장 초과 → 한 번 다시 생성, 또 걸리면 걸린 줄만 버린다. N줄보다 많으면 앞 N줄. 반복 감시: 직전 3차례의 줄 시작·끝 말버릇(예: `......`)과 같은 줄이 있으면 다시 생성 사유로 기록
+7. 저장: `generations`(버전·모델·연출 메모·N) → 올린 줄마다 `messages`(앱 id·줄 번호)
+8. 올리기(아래 5)
+
+**Claude API 공급자** (신규, `src/llm/anthropic.ts`): Messages API를 `fetch`로 부른다(SDK 의존성 추가 없음). 기존 `LLMProvider` 인터페이스(`src/llm/types.ts`)에 맞추고, 재시도·시간 초과는 `transport.ts`를 쓴다. 키는 `ANTHROPIC_API_KEY`(사용자가 `.env`에 넣음).
+
+#### 5. 올리기 (D-024 실행)
+
+준비된 줄을 하나씩: (사람이 입력 중인지 확인 → 입력 중 표시 켬 → 표시 시간 기다림(3초마다 다시 켬) → 다시 확인 → 올림 → 간격 0.6~1.5초). 확인에서 다른 멤버가 입력 중(`is_typing` 이고 `typing_expires_at` > 지금)이면 표시를 끄고 남은 줄을 멈춘다. 멈춘 줄은 기록만 하고 다시 올리지 않는다. 시간 계산·순서는 순수 로직(시계 주입)으로 두고 테스트한다.
+
+- 사람 입력 확인은 0.5초마다 읽는다(①-a는 폴링. Realtime 구독은 ①-b에서)
+- 실행기 안 과다 호출 제한: 한 방에 동시에 한 차례만, 차례 사이 최소 3초, 1분에 줄 20개 이하
+- 관리자 페이지 "멈춤" 버튼 = 남은 줄 멈춤
+
+#### 6. 관리자 페이지 (D-016 확장)
+
+지금은 읽기 전용이다. 로컬 전용(127.0.0.1)이라 쓰기 API를 붙인다. 화면:
+
+- **연결된 방**: 앱 방 목록(봇이 멤버인 방), 초대 코드로 봇 입장, 방 나가기, 세계관 그룹 고르기, 방 설정
+- **배치**: 그 방에 나올 NPC 고르기(봇 캐릭터 만들기·방 캐릭터 목록 넣기 포함), 인물별 상태값 고치기
+- **진행**: 최근 메시지(앱 원문), "차례 생성"(인물 고르기 선택), 올리는 중 상태·멈춤, 마지막 연출 메모(관리자만 봄)
+- **평가**: NPC 대사 옆 좋음/나쁨, 사유, 원인(선택). 평가자 이름은 설정의 기본값
+- **지시**: 방·인물별 지시 칸, 해결 표시
+- **세계관 그룹**: 그룹 만들기, 인물·지식에 그룹 붙이기
+
+#### 7. 설정 (`.env`, 사용자가 채움)
+
+`APP_SUPABASE_URL`, `APP_SUPABASE_ANON_KEY`, `NPC_BOT_EMAIL`, `NPC_BOT_PASSWORD`, `ANTHROPIC_API_KEY`, `NPC_MODEL_EXTRA`, `NPC_MODEL_MAJOR`, D-024 숫자(분포·표시 시간·간격)는 기본값이 있는 설정. `.env.example`을 갱신한다.
+
+#### 8. 구현 분할 (Codex 위임 단위)
+
+| ID | 범위 | 실제 서비스 없이 검증 |
+|---|---|---|
+| D-026-A | 마이그레이션(위 3) + `src/store` 타입·메모리 저장소·Supabase 저장소 확장 + persona 칸 검사 | 메모리 저장소 테스트, SQL은 Claude 리뷰 |
+| D-026-B | 앱 연결 계층 `src/app-bridge/`(봇 로그인, 읽기, 동기화, 올리기, 입력 중) + 올리기 스케줄러 순수 로직 | 가짜 클라이언트·가짜 시계 테스트 |
+| D-026-C | Claude API 공급자, 줄 수 뽑기, `turn-v1` 프롬프트, 출력 파싱·형식 검사·반복 감시, 차례 서비스 | 가짜 LLM 테스트 |
+| D-026-D | 관리자 API 쓰기 엔드포인트와 화면(위 6) | API 테스트, 빌드 |
+
+순서: A → (B, C 병렬 가능) → D. 각 단위는 `npm run typecheck`·`build`·`test`·`lint`·`format:check` 통과가 완료 기준.
+
+#### 9. 사용자가 할 일 (구현 뒤 실제 연결할 때)
+
+1. 앱에서 봇 계정 가입(일반 가입, 이메일·비밀번호) → `.env`에 넣기
+2. `ANTHROPIC_API_KEY`, `APP_SUPABASE_URL`·`APP_SUPABASE_ANON_KEY`(앱 `.env`와 같은 공개 값) 넣기
+3. `npc` 마이그레이션 IDEA WIKI 적용 승인(Supabase 커넥터를 IDEA WIKI 조직으로 바꾸거나 CLI)
+4. 시험 방 초대 코드를 관리자 페이지에 넣기
 
 ## 요구사항 (2026-11-30 사용자 정리)
 
