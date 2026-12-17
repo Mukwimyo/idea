@@ -3,6 +3,7 @@ import type { AppBridge } from '../app-bridge/types.js';
 import type { SceneState } from '../persona/types.js';
 import { ratingCauses } from '../store/types.js';
 import type { NpcStore, RatingCause, Room } from '../store/types.js';
+import type { AutoWatcher } from '../auto/watcher.js';
 import type { TurnRunner, TurnStatus } from '../turn/runner.js';
 
 /** 관리자 페이지 쓰기 기능 (D-026 6). 앱 연결·차례 생성은 설정이 있을 때만 켜진다. */
@@ -10,6 +11,8 @@ export interface AdminContext {
   store: NpcStore;
   bridge?: AppBridge;
   runner?: TurnRunner;
+  /** 자동 차례 (D-028). 차례 생성이 켜졌을 때만 있다. */
+  auto?: AutoWatcher;
   /** 평가·지시에 기본으로 남길 이름. */
   defaultAuthor: string;
 }
@@ -74,6 +77,16 @@ function needRunner(context: AdminContext): TurnRunner {
   return context.runner;
 }
 
+function needAuto(context: AdminContext): AutoWatcher {
+  if (!context.auto) {
+    throw new HttpError(
+      503,
+      '자동 차례를 쓸 수 없습니다. 앱 연결과 ANTHROPIC_API_KEY가 필요합니다.',
+    );
+  }
+  return context.auto;
+}
+
 async function needRoom(store: NpcStore, id: string): Promise<Room> {
   const room = uuid.test(id) ? await store.getRoom(id) : undefined;
   if (!room) throw new HttpError(404, '대화방을 찾을 수 없습니다.');
@@ -126,6 +139,8 @@ function summarizeStatus(status: TurnStatus) {
     case 'preparing':
       return status;
     case 'failed':
+      return status;
+    case 'discarded':
       return status;
     case 'posting':
     case 'done': {
@@ -207,7 +222,12 @@ async function roomAction(
           scene_state: row.scene_state,
         })),
       turn: context.runner ? summarizeStatus(context.runner.status(room.id)) : null,
-      features: { app: Boolean(context.bridge), turn: Boolean(context.runner) },
+      auto: context.auto ? context.auto.status(room.id) : null,
+      features: {
+        app: Boolean(context.bridge),
+        turn: Boolean(context.runner),
+        auto: Boolean(context.auto),
+      },
     });
   }
   if (method !== 'POST' && !(method === 'GET' && action === 'directives')) return undefined;
@@ -278,6 +298,18 @@ async function roomAction(
       }
       return ok(summarizeStatus(runner.status(room.id)), 202);
     }
+    case 'auto': {
+      if (extra) return undefined;
+      const auto = needAuto(context);
+      if (typeof body.on !== 'boolean')
+        throw new HttpError(400, 'on에 true 또는 false를 보내 주세요.');
+      if (!body.on) return ok(auto.disable(room.id));
+      try {
+        return ok(await auto.enable(room.id));
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : '켤 수 없습니다.');
+      }
+    }
     case 'directives': {
       if (method === 'GET') {
         return ok(
@@ -330,6 +362,11 @@ export async function handleControlApi(
     if (resource === 'app' && id === 'rooms' && !action) {
       if (method === 'GET') return await appRooms(context);
       if (method === 'POST') return await joinAppRoom(context, body);
+    }
+    if (resource === 'auto' && !action) {
+      if (method === 'GET' && id === 'stats') return ok(needAuto(context).stats());
+      if (method === 'POST' && id === 'stop-all')
+        return ok({ stopped: needAuto(context).stopAll() });
     }
     if (resource === 'worlds' && !id) {
       if (method === 'GET') return ok(await store.listWorlds());

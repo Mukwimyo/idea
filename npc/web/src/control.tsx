@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { getApi, postApi } from './api.js';
 import type {
   AppRoomRow,
+  AutoStatus,
+  TimingStats,
   CastMember,
   Directive,
   PersonaCard,
@@ -140,6 +142,55 @@ export function AppRoomsPanel() {
   );
 }
 
+function autoLabel(auto: AutoStatus): string {
+  const state = auto.state;
+  switch (state.phase) {
+    case 'off':
+      return '꺼짐';
+    case 'idle':
+      return '사람이 말하길 기다리는 중';
+    case 'typing':
+      return '사람이 입력 중이라 기다리는 중';
+    case 'quiet':
+      return `조용해지길 기다리는 중 · ${Math.ceil(state.remaining_ms / 1000)}초 남음${state.called ? ' (불림)' : ''}`;
+    case 'turn':
+      return '차례 진행 중';
+    case 'limited':
+    case 'error':
+      return state.reason;
+  }
+}
+
+function seconds(ms: number | null): string {
+  return ms === null ? '-' : `${(ms / 1000).toFixed(1)}초`;
+}
+
+function percent(ratio: number | null): string {
+  return ratio === null ? '-' : `${Math.round(ratio * 100)}%`;
+}
+
+/** 자동 차례 시간 기록 (D-028 3). */
+function AutoStats() {
+  const [stats, setStats] = useState<TimingStats>();
+  useEffect(() => {
+    const controller = new AbortController();
+    getApi<TimingStats>('auto/stats', controller.signal)
+      .then(setStats)
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  if (!stats || stats.count === 0) {
+    return <p className="muted">아직 쉬었다가 다시 입력한 기록이 없습니다.</p>;
+  }
+  return (
+    <p className="muted">
+      쉬었다가 다시 입력하기까지 {stats.count}회 · 중앙값 {seconds(stats.p50)} · 75%{' '}
+      {seconds(stats.p75)} · 90% {seconds(stats.p90)} · 끼어들 뻔한 비율: 불렀을 때{' '}
+      {percent(stats.early_called)}, 그 밖 {percent(stats.early_other)}
+    </p>
+  );
+}
+
 const stopLabels: Record<string, string> = {
   human_typing: '사람이 입력을 시작해 멈춤',
   cancelled: '관리자가 멈춤',
@@ -148,6 +199,9 @@ const stopLabels: Record<string, string> = {
 function TurnStatus({ turn }: { turn: TurnSummary }) {
   if (turn.state === 'idle') return <p className="muted">아직 차례를 만들지 않았습니다.</p>;
   if (turn.state === 'preparing') return <p role="status">차례를 만드는 중…</p>;
+  if (turn.state === 'discarded') {
+    return <p className="muted">준비한 차례를 올리지 않고 버렸습니다: {turn.reason}</p>;
+  }
   if (turn.state === 'failed') {
     return (
       <p role="alert" className="notice error">
@@ -369,11 +423,12 @@ export function RoomControl({ roomId }: { roomId: string }) {
 
   // 차례가 진행 중이면 1초마다 상태를 다시 읽는다.
   const active = data?.turn?.state === 'preparing' || data?.turn?.state === 'posting';
+  const watching = data?.auto?.on === true;
   useEffect(() => {
-    if (!active) return;
+    if (!active && !watching) return;
     const timer = window.setInterval(() => void load().catch(() => {}), 1000);
     return () => window.clearInterval(timer);
-  }, [active, load]);
+  }, [active, watching, load]);
 
   if (!data) return null;
   const castSlugs = new Set(data.cast.map((member) => member.slug));
@@ -433,6 +488,38 @@ export function RoomControl({ roomId }: { roomId: string }) {
           </button>
         </div>
         {data.turn && <TurnStatus turn={data.turn} />}
+        {data.auto && (
+          <div className="inline-form">
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={data.auto.on}
+                disabled={busy || !data.room.app_room_id}
+                onChange={(event) => {
+                  const on = event.currentTarget.checked;
+                  void run(() => postApi(`rooms/${roomId}/auto`, { on })).then(() => load());
+                }}
+              />
+              자동 차례
+            </label>
+            <span role="status" className="muted">
+              {autoLabel(data.auto)}
+              {data.auto.on && ` · 최근 1시간 ${data.auto.turns_last_hour}회`}
+            </span>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => void run(() => postApi('auto/stop-all')).then(() => load())}
+            >
+              전체 멈춤
+            </button>
+            {data.auto.last_error && (
+              <span className="notice error">지난 자동 차례 실패: {data.auto.last_error}</span>
+            )}
+          </div>
+        )}
+        {data.auto?.on && <AutoStats />}
         <ErrorLine error={error} />
       </section>
 

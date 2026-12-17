@@ -10,11 +10,25 @@ export interface RunnerLimits {
 
 export const defaultLimits: RunnerLimits = { minGapMs: 3000, linesPerMinute: 20 };
 
+/** 준비가 끝난 뒤 올리기 직전에 부른다. 이유 문자열을 돌려주면 올리지 않고 버린다 (D-028 4). */
+export type BeforePost = (prepared: PreparedTurn) => Promise<string | null>;
+
+export interface StartOptions {
+  personaId?: string;
+  beforePost?: BeforePost;
+}
+
+/** 준비한 차례를 올리지 않고 버렸을 때 start()의 약속이 돌려주는 값. */
+export interface DiscardedTurn {
+  discarded: string;
+}
+
 export type TurnStatus =
   | { state: 'idle' }
   | { state: 'preparing'; startedAt: string }
   | { state: 'posting'; startedAt: string; prepared: PreparedTurn }
   | { state: 'done'; finishedAt: string; result: TurnResult }
+  | { state: 'discarded'; finishedAt: string; reason: string }
   | { state: 'failed'; finishedAt: string; error: string };
 
 /**
@@ -48,8 +62,16 @@ export class TurnRunner {
     return true;
   }
 
+  busy(roomId: string): boolean {
+    const state = this.status(roomId).state;
+    return state === 'preparing' || state === 'posting';
+  }
+
   /** 차례를 시작하고 끝날 때까지 기다리는 약속을 돌려준다. 시작할 수 없으면 바로 오류를 던진다. */
-  start(roomId: string, personaId?: string): Promise<TurnResult> {
+  start(roomId: string, personaId?: string): Promise<TurnResult>;
+  start(roomId: string, options: StartOptions): Promise<TurnResult | DiscardedTurn>;
+  start(roomId: string, arg?: string | StartOptions): Promise<TurnResult | DiscardedTurn> {
+    const options: StartOptions = typeof arg === 'string' ? { personaId: arg } : (arg ?? {});
     const state = this.status(roomId).state;
     if (state === 'preparing' || state === 'posting') {
       throw new Error('이 방에서 이미 차례가 진행 중입니다.');
@@ -66,15 +88,28 @@ export class TurnRunner {
     }
     this.#cancel.delete(roomId);
     this.#status.set(roomId, { state: 'preparing', startedAt: new Date(now).toISOString() });
-    return this.#run(roomId, personaId);
+    return this.#run(roomId, options);
   }
 
-  async #run(roomId: string, personaId?: string): Promise<TurnResult> {
+  async #run(roomId: string, options: StartOptions): Promise<TurnResult | DiscardedTurn> {
     try {
       const prepared = await prepareTurn(this.#deps, {
         roomId,
-        ...(personaId ? { personaId } : {}),
+        ...(options.personaId ? { personaId: options.personaId } : {}),
       });
+      const reason = this.#cancel.has(roomId)
+        ? null
+        : ((await options.beforePost?.(prepared)) ?? null);
+      // beforePost가 기다리는 사이 멈춤을 눌렀을 수 있으므로 다시 본다.
+      const discard = this.#cancel.has(roomId) ? '관리자가 멈춤' : reason;
+      if (discard) {
+        this.#status.set(roomId, {
+          state: 'discarded',
+          finishedAt: new Date(this.#now()).toISOString(),
+          reason: discard,
+        });
+        return { discarded: discard };
+      }
       const budget = this.#limits.linesPerMinute - (this.#postedAt.get(roomId)?.length ?? 0);
       if (prepared.lines.length > budget) prepared.lines = prepared.lines.slice(0, budget);
       this.#status.set(roomId, {

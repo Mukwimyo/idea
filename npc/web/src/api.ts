@@ -110,6 +110,7 @@ export type TurnSummary =
   | { state: 'idle' }
   | { state: 'preparing'; startedAt: string }
   | { state: 'failed'; finishedAt: string; error: string }
+  | { state: 'discarded'; finishedAt: string; reason: string }
   | {
       state: 'posting' | 'done';
       at: string;
@@ -125,6 +126,31 @@ export type TurnSummary =
       stopped?: { reason: string; atIndex: number } | null;
     };
 
+export type AutoPhase =
+  | { phase: 'off' }
+  | { phase: 'idle' }
+  | { phase: 'typing' }
+  | { phase: 'quiet'; remaining_ms: number; called: boolean }
+  | { phase: 'turn' }
+  | { phase: 'limited'; reason: string }
+  | { phase: 'error'; reason: string };
+
+export interface AutoStatus {
+  on: boolean;
+  state: AutoPhase;
+  turns_last_hour: number;
+  last_error: string | null;
+}
+
+export interface TimingStats {
+  count: number;
+  p50: number | null;
+  p75: number | null;
+  p90: number | null;
+  early_called: number | null;
+  early_other: number | null;
+}
+
 export interface RoomControl {
   room: {
     id: string;
@@ -135,7 +161,8 @@ export interface RoomControl {
   };
   cast: CastMember[];
   turn: TurnSummary | null;
-  features: { app: boolean; turn: boolean };
+  auto: AutoStatus | null;
+  features: { app: boolean; turn: boolean; auto: boolean };
 }
 
 export interface Directive {

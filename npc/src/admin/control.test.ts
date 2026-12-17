@@ -4,6 +4,8 @@ import { defaultPacing } from '../app-bridge/pacing.js';
 import type { ChatRequest, ChatResponse, LLMProvider } from '../llm/types.js';
 import { MemoryStore } from '../store/memory.js';
 import { TurnRunner } from '../turn/runner.js';
+import { defaultAutoConfig } from '../auto/config.js';
+import { AutoWatcher } from '../auto/watcher.js';
 import { handleControlApi } from './control.js';
 import type { AdminContext } from './control.js';
 
@@ -59,6 +61,13 @@ async function setup(features = true) {
       pacing: defaultPacing,
       clock,
       random: () => 0.1,
+    });
+    context.auto = new AutoWatcher({
+      store,
+      bridge,
+      runner: context.runner,
+      config: defaultAutoConfig,
+      clock,
     });
   }
   const call = (method: string, path: string, body?: unknown) =>
@@ -182,11 +191,38 @@ describe('관리자 쓰기 API', () => {
     ).toMatchObject({ scene_state: { mood: '초조' } });
   });
 
+  it('자동 차례를 켜고 끄며, 상태·기록·전체 멈춤을 알려 준다', async () => {
+    const { call } = await setup();
+    const room = (await call('POST', '/api/app/rooms', {
+      invite_code: 'r2',
+      persona_slug: 'mina',
+    }))!.body as { id: string };
+    expect((await call('POST', `/api/rooms/${room.id}/auto`, {}))?.status).toBe(400);
+    expect((await call('POST', `/api/rooms/${room.id}/auto`, { on: true }))?.body).toMatchObject({
+      on: true,
+      state: { phase: 'idle' },
+    });
+    expect((await call('GET', `/api/rooms/${room.id}/control`))?.body).toMatchObject({
+      auto: { on: true },
+      features: { auto: true },
+    });
+    expect((await call('GET', '/api/auto/stats'))?.body).toMatchObject({ count: 0 });
+    expect((await call('POST', '/api/auto/stop-all', {}))?.body).toEqual({ stopped: 1 });
+    expect((await call('POST', `/api/rooms/${room.id}/auto`, { on: false }))?.body).toMatchObject({
+      on: false,
+    });
+    const plain = (await call('POST', '/api/worlds', { slug: 'w', name: 'w' }))!.body as {
+      id: string;
+    };
+    expect(plain.id).toBeDefined();
+  });
+
   it('설정이 없으면 앱·차례 기능은 503으로 알리고, 모르는 경로는 넘긴다', async () => {
     const { store, call } = await setup(false);
     const room = await store.createRoom('정비고');
     expect((await call('GET', '/api/app/rooms'))?.status).toBe(503);
     expect((await call('POST', `/api/rooms/${room.id}/turn`, {}))?.status).toBe(503);
+    expect((await call('POST', `/api/rooms/${room.id}/auto`, { on: true }))?.status).toBe(503);
     expect((await call('POST', '/api/rooms/not-a-uuid/turn', {}))?.status).toBe(404);
     expect(await call('GET', '/api/personas')).toBeUndefined();
     expect(await call('GET', `/api/rooms/${room.id}`)).toBeUndefined();
