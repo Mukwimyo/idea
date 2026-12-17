@@ -558,3 +558,11 @@ textarea {
 .rating button {
   padding: 0.1rem 0.5rem;
 }
+
+/* D-028 자동 차례 */
+.inline-form .toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text);
+}
