@@ -13,6 +13,9 @@ export interface AnthropicConfig {
 
 const API_VERSION = '2026-10-21';
 
+/** thinking: disabled를 받는 모델. Sonnet 5.5 이상과 Opus 5.5 이상은 400 오류를 낸다. */
+const canDisableThinking = (model: string) => model.startsWith('claude-haiku-');
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -20,7 +23,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /**
  * Claude Messages API 공급자 (D-026 4). SDK 없이 fetch로 부른다.
  * Claude 5.5 모델은 temperature·top_p·top_k를 보내면 400 오류이므로 샘플링 값은 보내지 않고,
- * 생각 분량은 output_config.effort로만 조절한다. 'none'은 가장 낮은 'low'로 보낸다.
+ * 생각 분량은 output_config.effort로 조절한다. 'none'은 'low'로 보내고, 끌 수 있는 모델이면 생각도 끈다.
  */
 export class AnthropicProvider implements LLMProvider {
   readonly name = 'anthropic';
@@ -49,6 +52,7 @@ export class AnthropicProvider implements LLMProvider {
     const maxTokens = request.maxTokens ?? this.#config.maxTokens;
     const requested = request.reasoningEffort ?? this.#config.effort;
     const effort = requested === 'none' ? 'low' : requested;
+    const thinkingOff = requested === 'none' && canDisableThinking(model);
     const stop = request.stop?.slice();
     const startedAt = this.#now();
 
@@ -68,6 +72,7 @@ export class AnthropicProvider implements LLMProvider {
           ...(system ? { system } : {}),
           messages,
           ...(effort ? { output_config: { effort } } : {}),
+          ...(thinkingOff ? { thinking: { type: 'disabled' } } : {}),
           ...(stop ? { stop_sequences: stop } : {}),
         }),
       },
@@ -99,7 +104,7 @@ export class AnthropicProvider implements LLMProvider {
       options: {
         model,
         maxTokens,
-        ...(effort ? { reasoningEffort: effort } : {}),
+        ...(effort ? { reasoningEffort: thinkingOff ? 'none' : effort } : {}),
         ...(stop ? { stop } : {}),
       },
       ...(isObject(usage) &&

@@ -18,6 +18,7 @@ import type {
 } from '../store/types.js';
 import { checkLines } from './check.js';
 import type { LineProblem } from './check.js';
+import { DEFAULT_PICK_MODEL } from './config.js';
 import type { TurnConfig } from './config.js';
 import { pickCandidateLineCounts, pickLineCount } from './lines.js';
 import { parseCandidatesOutput, parseTurnOutput } from './parse.js';
@@ -137,6 +138,7 @@ async function loadTurnContext(
       speaker: names.get(message.participant_id) ?? '?',
       content: message.content,
       narration,
+      own: message.participant_id === speaker.id,
     };
   });
   const own = messages.filter((message) => message.participant_id === speaker.id);
@@ -310,6 +312,9 @@ export async function prepareCandidates(
   const content = `${prompt.system}\n\n---\n\n${prompt.user}`;
   const snapshot = { content, sha256: createHash('sha256').update(content).digest('hex') };
 
+  // 이미 보여 준 줄도 되풀이로 본다. 침묵 줄("......")은 다시 나와도 된다.
+  const shown = (input.avoid ?? []).flat().filter((line) => /[^.…\s]/.test(line));
+  const shownLines = [...shown, ...context.recentLines];
   const candidates: PreparedCandidates['candidates'] = [];
   let feedback = '';
   for (let attempt = 1; attempt <= 2 && candidates.length < 2; attempt += 1) {
@@ -318,7 +323,7 @@ export async function prepareCandidates(
         { role: 'system', content: prompt.system },
         { role: 'user', content: prompt.user + feedback },
       ],
-      model: profile.tier === 'major' ? config.modelMajor : config.modelExtra,
+      model: config.modelPick ?? DEFAULT_PICK_MODEL,
       maxTokens: config.maxTokens,
       reasoningEffort: config.effort,
       timeoutMs: config.timeoutMs,
@@ -337,7 +342,7 @@ export async function prepareCandidates(
       const result = checkLines(output.lines, {
         planned: maxCandidateLines,
         speakerName: profile.name,
-        recentLines: context.recentLines,
+        recentLines: shownLines,
         maxChars: maxLineChars(targetChars),
         limitActions: true,
       });

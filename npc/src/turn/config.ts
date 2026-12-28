@@ -3,10 +3,15 @@ import type { ReasoningEffort } from '../llm/types.js';
 import { TURN_PROMPT_VERSION, turnPromptVersions } from './prompt.js';
 import type { TurnPromptVersion } from './prompt.js';
 
+/** 대사 후보 기본 모델 (D-032 8). */
+export const DEFAULT_PICK_MODEL = 'claude-sonnet-5-6';
+
 export interface TurnConfig {
   apiKey: string;
   modelExtra: string;
   modelMajor: string;
+  /** 대사 후보 모델. 인물 비중과 상관없이 쓴다. 없으면 DEFAULT_PICK_MODEL (D-032 8). */
+  modelPick?: string;
   effort: ReasoningEffort;
   maxTokens: number;
   timeoutMs: number;
@@ -50,6 +55,7 @@ export function loadTurnConfig(
     apiKey,
     modelExtra: env.NPC_MODEL_EXTRA?.trim() || 'claude-haiku-5-5',
     modelMajor: env.NPC_MODEL_MAJOR?.trim() || 'claude-sonnet-5-5',
+    modelPick: env.NPC_MODEL_PICK?.trim() || DEFAULT_PICK_MODEL,
     effort: effort as ReasoningEffort,
     maxTokens: positiveInteger(env, 'NPC_TURN_MAX_TOKENS', 4000),
     timeoutMs: positiveInteger(env, 'NPC_TURN_TIMEOUT_MS', 120000),
