@@ -31,8 +31,9 @@ import {
   hydrateMessageCharacter,
   joinRoomWithInvite,
   sendRoomMessage as sendRoomMessageRpc,
+  updateMessageContent,
 } from '../features/messages/messageApi'
-import { formatNewMessageCount, highestReadableMessage, mergeMessages, messageRenderKey } from '../features/messages/messageState'
+import { canAppendNarration, formatNewMessageCount, highestReadableMessage, mergeMessages, messageRenderKey } from '../features/messages/messageState'
 import { readQuickToolPreferences, toggleFavoriteTool, writeQuickToolPreferences } from '../features/rooms/quickToolPreferences'
 import {
   queuePendingMessage,
@@ -292,6 +293,7 @@ export default function Room() {
   const markAsReadRef = useRef(null)
   const loadTalkingFramesRef = useRef(null)
   const persistMessageRef = useRef(null)
+  const appendingNarrationRef = useRef(false)
   const toolSheetDragRef = useRef({ pointerId: null, startY: 0, lastY: 0, startedAt: 0 })
   const roomStageRef = useRef(null)
   const playMessageStageEffect = useMessageStageEffects(roomStageRef)
@@ -976,34 +978,38 @@ export default function Room() {
   }, [theme])
 
   const sendMessage = async () => {
-    if (!input.trim()) return
+    // 오프라인에서도 재전송 대기열까지 가도록 네트워크 조회 없이 확인된 사용자 ID를 쓴다.
+    const senderId = userIdRef.current
+    if (!input.trim() || !senderId) return
     const content = input.trim().replace(/\(([^)]*$)/g, '($1)')
     setInput('')
 
     // 전송 시 타이핑 상태 즉시 해제
     clearTimeout(typingTimerRef.current)
-    if (userIdRef.current) {
-      supabase
-        .from('room_members')
-        .update({ is_typing: false, typing_char_name: null, typing_character_id: null, typing_expires_at: null })
-        .eq('room_id', roomId)
-        .eq('user_id', userIdRef.current)
-        .then(() => {})
-    }
+    supabase
+      .from('room_members')
+      .update({ is_typing: false, typing_char_name: null, typing_character_id: null, typing_expires_at: null })
+      .eq('room_id', roomId)
+      .eq('user_id', senderId)
+      .then(() => {})
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
     const isNarr = mode === 'narration'
     const effectKey = selectedMessageEffect
-    if (isNarr && messages.length > 0) {
-      const last = messages[messages.length - 1]
-      if (!effectKey && !last.effect_key && last.type === 'narration' && last.user_id === user.id) {
-        const merged = last.content + '\n' + content
-        setMessages(prev => prev.map(m => (m.id === last.id ? { ...m, content: merged } : m)))
-        inputRef.current?.focus()
-        await supabase.from('messages').update({ content: merged }).eq('id', last.id)
+    const last = messages.at(-1)
+    if (isNarr && !appendingNarrationRef.current && canAppendNarration(last, senderId, effectKey)) {
+      const merged = last.content + '\n' + content
+      setMessages(prev => prev.map(m => (m.id === last.id ? { ...m, content: merged } : m)))
+      inputRef.current?.focus()
+      appendingNarrationRef.current = true
+      try {
+        await updateMessageContent(supabase, last.id, merged)
         return
+      } catch (error) {
+        // 이어 쓰기에 실패하면 원래 글로 되돌리고, 아래에서 새 메시지로 보내 재전송 대상이 되게 한다.
+        console.warn('narration append failed:', error.message)
+        setMessages(prev => prev.map(m => (m.id === last.id && m.content === merged ? { ...m, content: last.content } : m)))
+      } finally {
+        appendingNarrationRef.current = false
       }
     }
 
@@ -1012,7 +1018,7 @@ export default function Room() {
       id: 'temp-' + Date.now(),
       client_message_id: clientMessageId,
       room_id: roomId,
-      user_id: user.id,
+      user_id: senderId,
       character_id: isNarr ? null : activeChar?.id,
       characters: activeChar ? { name: activeChar.name, color: activeChar.color, text_color: activeChar.text_color, avatar_letter: activeChar.avatar_letter, image_url: activeChar.image_url } : null,
       type: isNarr ? 'narration' : 'chat',
@@ -1031,7 +1037,7 @@ export default function Room() {
     inputRef.current?.focus()
     await persistMessage(tempMsg.id, {
       room_id: roomId,
-      user_id: user.id,
+      user_id: senderId,
       character_id: isNarr ? null : activeChar?.id,
       type: isNarr ? 'narration' : 'chat',
       content,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatNewMessageCount, highestReadableMessage, mergeMessages, messageRenderKey } from './messageState'
+import { canAppendNarration, formatNewMessageCount, highestReadableMessage, mergeMessages, messageRenderKey } from './messageState'
 
 describe('formatNewMessageCount', () => {
   it.each([
@@ -80,5 +80,24 @@ describe('highestReadableMessage', () => {
       'me'
     )
     expect(result.id).toBe('three')
+  })
+})
+
+describe('canAppendNarration', () => {
+  const saved = { id: 'message-1', type: 'narration', user_id: 'me', sequence_no: 3, effect_key: null }
+
+  it('allows appending to my saved narration', () => {
+    expect(canAppendNarration(saved, 'me', null)).toBe(true)
+  })
+
+  it.each([
+    ['no message', undefined, null],
+    ['an unsent message', { ...saved, id: 'temp-1', sequence_no: undefined }, null],
+    ['another user', { ...saved, user_id: 'other' }, null],
+    ['a chat message', { ...saved, type: 'chat' }, null],
+    ['a message with an effect', { ...saved, effect_key: 'shout' }, null],
+    ['a newly selected effect', saved, 'shout'],
+  ])('rejects %s', (_label, message, effectKey) => {
+    expect(canAppendNarration(message, 'me', effectKey)).toBe(false)
   })
 })

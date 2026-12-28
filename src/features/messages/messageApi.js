@@ -65,6 +65,19 @@ export const sendRoomMessage = async (supabase, message) => {
   return persisted
 }
 
+export const updateMessageContent = async (supabase, messageId, content) => {
+  const { data, error } = await supabase
+    .from('messages')
+    .update({ content })
+    .eq('id', messageId)
+    .select('id')
+    .maybeSingle()
+
+  if (error) throw error
+  // 삭제됐거나 권한이 없으면 오류 없이 0건이 수정된다.
+  if (!data) throw new Error('수정할 메시지를 찾지 못했습니다.')
+}
+
 export const advanceRoomReadCursor = async (supabase, roomId, messageId) => {
   const { data, error } = await supabase.rpc('advance_room_read_cursor', {
     p_room_id: roomId,
