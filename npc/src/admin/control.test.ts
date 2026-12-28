@@ -3,7 +3,9 @@ import { FakeAppBridge, FakeClock } from '../app-bridge/fake.js';
 import { defaultPacing } from '../app-bridge/pacing.js';
 import type { ChatRequest, ChatResponse, LLMProvider } from '../llm/types.js';
 import { MemoryStore } from '../store/memory.js';
+import { CandidateDesk } from '../turn/candidates.js';
 import { TurnRunner } from '../turn/runner.js';
+import type { TurnDeps } from '../turn/service.js';
 import { defaultAutoConfig } from '../auto/config.js';
 import { AutoWatcher } from '../auto/watcher.js';
 import { handleControlApi } from './control.js';
@@ -23,7 +25,9 @@ class FakeLLM implements LLMProvider {
   readonly name = 'fake';
   async chat(request: ChatRequest): Promise<ChatResponse> {
     return {
-      content: '{"lines":["왔어요?"],"scene_note":"메모"}',
+      content: request.messages[0]!.content.includes('"candidates"')
+        ? '{"candidates":[{"stance":"반기기","lines":["왔어요?"]},{"stance":"투덜대기","lines":["늦었네."]}]}'
+        : '{"lines":["왔어요?"],"scene_note":"메모"}',
       model: request.model ?? 'm',
       finishReason: 'stop',
       options: { model: request.model ?? 'm' },
@@ -44,7 +48,7 @@ async function setup(features = true) {
   const context: AdminContext = { store, defaultAuthor: '엘르' };
   if (features) {
     context.bridge = bridge;
-    context.runner = new TurnRunner({
+    const deps: TurnDeps = {
       store,
       bridge,
       llm: new FakeLLM(),
@@ -61,7 +65,9 @@ async function setup(features = true) {
       pacing: defaultPacing,
       clock,
       random: () => 0.1,
-    });
+    };
+    context.runner = new TurnRunner(deps);
+    context.candidates = new CandidateDesk(deps, context.runner);
     context.auto = new AutoWatcher({
       store,
       bridge,
@@ -217,12 +223,50 @@ describe('관리자 쓰기 API', () => {
     expect(plain.id).toBeDefined();
   });
 
+  it('대사 후보를 만들고 골라 올리며, 잘못된 요청은 거절한다', async () => {
+    const { bridge, call } = await setup();
+    const room = (await call('POST', '/api/app/rooms', {
+      invite_code: 'r3',
+      persona_slug: 'mina',
+    }))!.body as { id: string };
+    const path = `/api/rooms/${room.id}/candidates`;
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await call('GET', path))?.status).toBe(400);
+    expect((await call('POST', path, { persona_slug: 'baru' }))?.status).toBe(404);
+    expect(await call('POST', path, { persona_slug: 'mina' })).toMatchObject({
+      status: 202,
+      body: { state: 'generating' },
+    });
+    await wait();
+    const view = (await call('GET', `${path}?persona_slug=mina`))!.body as {
+      state: string;
+      sets: { id: string; candidates: { stance: string }[] }[];
+    };
+    expect(view.state).toBe('ready');
+    expect(view.sets[0]!.candidates.map((row) => row.stance)).toEqual(['반기기', '투덜대기']);
+    const choice = { persona_slug: 'mina', set_id: view.sets[0]!.id };
+    expect((await call('POST', `${path}/pick`, choice))?.status).toBe(400);
+    expect((await call('POST', `${path}/pick`, { ...choice, index: 9 }))?.status).toBe(400);
+    expect((await call('POST', `${path}/pick`, { ...choice, index: 0, lines: 'x' }))?.status).toBe(
+      400,
+    );
+    expect((await call('POST', `${path}/pick`, { ...choice, index: 1 }))?.status).toBe(202);
+    await wait();
+    expect(bridge.messages.map((row) => row.content)).toEqual(['늦었네.']);
+    expect((await call('GET', '/api/candidates/stats'))?.body).toEqual({
+      sets: 1,
+      picked: 1,
+      edited: 0,
+    });
+  });
+
   it('설정이 없으면 앱·차례 기능은 503으로 알리고, 모르는 경로는 넘긴다', async () => {
     const { store, call } = await setup(false);
     const room = await store.createRoom('정비고');
     expect((await call('GET', '/api/app/rooms'))?.status).toBe(503);
     expect((await call('POST', `/api/rooms/${room.id}/turn`, {}))?.status).toBe(503);
     expect((await call('POST', `/api/rooms/${room.id}/auto`, { on: true }))?.status).toBe(503);
+    expect((await call('GET', `/api/rooms/${room.id}/candidates`))?.status).toBe(503);
     expect((await call('POST', '/api/rooms/not-a-uuid/turn', {}))?.status).toBe(404);
     expect(await call('GET', '/api/personas')).toBeUndefined();
     expect(await call('GET', `/api/rooms/${room.id}`)).toBeUndefined();

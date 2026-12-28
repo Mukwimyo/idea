@@ -14,6 +14,8 @@ export interface TurnConfig {
   knowledgeChars: number;
   /** 없으면 TURN_PROMPT_VERSION (D-027 3). */
   promptVersion?: TurnPromptVersion;
+  /** 한 번에 만드는 대사 후보 수. 없으면 3 (D-032). */
+  candidateCount?: number;
 }
 
 function positiveInteger(env: Record<string, string | undefined>, key: string, fallback: number) {
@@ -40,6 +42,10 @@ export function loadTurnConfig(
   if (!turnPromptVersions.includes(promptVersion as TurnPromptVersion)) {
     throw new Error(`NPC_TURN_PROMPT는 ${turnPromptVersions.join(', ')} 중 하나여야 합니다.`);
   }
+  const candidateCount = positiveInteger(env, 'NPC_CANDIDATE_COUNT', 3);
+  if (candidateCount < 2 || candidateCount > 5) {
+    throw new Error('NPC_CANDIDATE_COUNT는 2에서 5 사이여야 합니다.');
+  }
   return {
     apiKey,
     modelExtra: env.NPC_MODEL_EXTRA?.trim() || 'claude-haiku-5-5',
@@ -50,5 +56,6 @@ export function loadTurnConfig(
     historyMessages: positiveInteger(env, 'NPC_TURN_HISTORY', 40),
     knowledgeChars: positiveInteger(env, 'NPC_TURN_KNOWLEDGE_CHARS', 1500),
     promptVersion: promptVersion as TurnPromptVersion,
+    candidateCount,
   };
 }

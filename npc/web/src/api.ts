@@ -162,7 +162,28 @@ export interface RoomControl {
   cast: CastMember[];
   turn: TurnSummary | null;
   auto: AutoStatus | null;
-  features: { app: boolean; turn: boolean; auto: boolean };
+  features: { app: boolean; turn: boolean; auto: boolean; candidates: boolean };
+}
+
+export interface CandidateSet {
+  id: string;
+  created_at: string;
+  note: string | null;
+  candidates: { stance: string; lines: string[]; scene_note: string | null }[];
+}
+
+export interface CandidateView {
+  state: 'empty' | 'generating' | 'ready' | 'failed';
+  error: string | null;
+  sets: CandidateSet[];
+  used: { set_id: string; index: number } | null;
+  stale: boolean;
+}
+
+export interface PickStats {
+  sets: number;
+  picked: number;
+  edited: number;
 }
 
 export interface Directive {
