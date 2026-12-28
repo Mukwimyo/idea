@@ -142,7 +142,7 @@ export default function Help() {
             <IconRow theme={t} items={[[<Copy size={17} />, '초대 코드'], [<Settings size={17} />, '방 설정'], [<Star size={17} />, '공유 테마']]} />
           </GuideCard>
           <GuideCard title="방장 설정과 대화 표시" description="방 설정에서 메시지 읽음 표시는 ‘읽음·숫자·없음’ 중 고를 수 있습니다. 방장은 입력 중 표시, 방 이름과 대표 이미지 같은 방 정보를 관리할 수 있어요. 메시지 시간과 ‘수정됨’ 표시는 전체 설정에서 켜고 끕니다." theme={t} />
-          <GuideCard title="채팅 내보내기와 방 나가기" description="방 설정의 ‘채팅 내보내기’에서 대화 내용을 TXT 파일로 저장할 수 있습니다. 글자가 깨져 보이면 파일을 UTF-8 인코딩으로 열어보세요. 방에서 나가면 다시 들어올 때 초대 코드가 필요하며, 방장은 현재 방을 나갈 수 없습니다." theme={t}>
+          <GuideCard title="채팅 내보내기와 방 나가기" description="방 설정의 ‘채팅 내보내기’에서 방의 전체 대화를 TXT 파일로 저장할 수 있습니다. 글자가 깨져 보이면 파일을 UTF-8 인코딩으로 열어보세요. 방에서 나가면 다시 들어올 때 초대 코드가 필요하며, 방장은 현재 방을 나갈 수 없습니다." theme={t}>
             <IconRow theme={t} items={[[<Download size={17} />, 'TXT 내보내기'], [<DoorOpen size={17} />, '방 나가기']]} />
           </GuideCard>
         </Section>
