@@ -55,6 +55,18 @@ export const mergeMessages = (current, incoming) => {
   return merged.sort(compareMessages)
 }
 
+// 서버에 저장된 내 마지막 나레이션에만 이어 쓴다. 전송 중·실패한 메시지는 수정할 행이 없다.
+export const canAppendNarration = (message, userId, effectKey) =>
+  Boolean(
+    message &&
+      !effectKey &&
+      !message.effect_key &&
+      message.type === 'narration' &&
+      message.user_id === userId &&
+      !String(message.id).startsWith('temp-') &&
+      hasSequence(message)
+  )
+
 export const highestReadableMessage = messages =>
   [...messages]
     .filter(

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { advanceRoomReadCursor, fetchRoomMessages, joinRoomWithInvite, sendRoomMessage } from './messageApi'
+import { advanceRoomReadCursor, fetchRoomMessages, joinRoomWithInvite, sendRoomMessage, updateMessageContent } from './messageApi'
 
 const createMessageQuery = data => {
   const query = {
@@ -143,5 +143,34 @@ describe('message RPC API', () => {
     expect(rpc).toHaveBeenCalledWith('join_room_with_invite', expect.objectContaining({
       p_room_group_id: 'group-1',
     }))
+  })
+})
+
+describe('updateMessageContent', () => {
+  const createClient = result => {
+    const query = {
+      update: vi.fn(() => query),
+      eq: vi.fn(() => query),
+      select: vi.fn(() => query),
+      maybeSingle: vi.fn(async () => result),
+    }
+    return { query, client: { from: vi.fn(() => query) } }
+  }
+
+  it('updates only the requested message', async () => {
+    const { client, query } = createClient({ data: { id: 'message-1' }, error: null })
+    await updateMessageContent(client, 'message-1', '이어 쓴 글')
+    expect(query.update).toHaveBeenCalledWith({ content: '이어 쓴 글' })
+    expect(query.eq).toHaveBeenCalledWith('id', 'message-1')
+  })
+
+  it('throws on a request error', async () => {
+    const { client } = createClient({ data: null, error: new Error('offline') })
+    await expect(updateMessageContent(client, 'message-1', '글')).rejects.toThrow('offline')
+  })
+
+  it('throws when no row was updated', async () => {
+    const { client } = createClient({ data: null, error: null })
+    await expect(updateMessageContent(client, 'message-1', '글')).rejects.toThrow()
   })
 })
