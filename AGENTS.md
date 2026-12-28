@@ -33,7 +33,7 @@
 
 - `main` push → GitHub Actions(`.github/workflows/deploy.yml`)가 `npm run check` 후 GitHub Pages에 **즉시 운영 배포**
 - PR은 검증(`check`)만 실행, 배포 안 함
-- 따라서 작업은 항상 브랜치(`codex/<작업명>`)에서 하고 PR로 병합. `main`에 직접 커밋·push 금지
+- 따라서 작업은 항상 브랜치(`claude/<작업명>`, Codex 작업은 `codex/<작업명>`)에서 하고 PR로 병합. `main`에 직접 커밋·push 금지
 - base path는 `/idea/` (변경 시 `vite.config.js`, Router `basename`, PWA 경로 함께 수정)
 
 ## 금지
@@ -44,4 +44,6 @@
 
 ## 역할 분담
 
-설계·리뷰는 Claude, 구현은 Codex가 맡는다. Codex는 지시받은 ID 범위만 구현하고, 설계와 맞지 않는 부분은 우회하지 말고 보고한다.
+당분간(2026-12-28부터, 사용자가 바꿀 때까지) 설계·구현·리뷰를 모두 Claude가 단독으로 맡는다. Codex에는 위임하지 않는다.
+
+사용자가 Codex에 직접 작업을 맡긴 경우, Codex는 지시받은 ID 범위만 구현하고 설계와 맞지 않는 부분은 우회하지 말고 보고한다.
