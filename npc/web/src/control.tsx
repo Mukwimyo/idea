@@ -12,34 +12,8 @@ import type {
   TurnSummary,
   World,
 } from './api.js';
-import { roomPath, Timestamp } from './shared.js';
-
-function useAction() {
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const run = useCallback(async (action: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await action();
-      return true;
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '요청을 처리할 수 없습니다.');
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-  return { error, busy, run };
-}
-
-function ErrorLine({ error }: { error?: string | undefined }) {
-  return error ? (
-    <p role="alert" className="notice error">
-      {error}
-    </p>
-  ) : null;
-}
+import { CandidatePanel } from './candidates.js';
+import { ErrorLine, roomPath, Timestamp, useAction } from './shared.js';
 
 function usePersonas() {
   const [personas, setPersonas] = useState<PersonaCard[]>([]);
@@ -435,6 +409,14 @@ export function RoomControl({ roomId }: { roomId: string }) {
 
   return (
     <>
+      {data.features.candidates && data.room.app_room_id && data.cast.length > 0 && (
+        <CandidatePanel
+          roomId={roomId}
+          cast={data.cast}
+          turn={data.turn}
+          onTurnChange={() => void load().catch(() => {})}
+        />
+      )}
       <section className="panel">
         <div className="section-heading">
           <h2>진행</h2>

@@ -91,44 +91,88 @@ export class TurnRunner {
     return this.#run(roomId, options);
   }
 
-  async #run(roomId: string, options: StartOptions): Promise<TurnResult | DiscardedTurn> {
-    try {
-      const prepared = await prepareTurn(this.#deps, {
-        roomId,
-        ...(options.personaId ? { personaId: options.personaId } : {}),
-      });
-      const reason = this.#cancel.has(roomId)
-        ? null
-        : ((await options.beforePost?.(prepared)) ?? null);
-      // beforePost가 기다리는 사이 멈춤을 눌렀을 수 있으므로 다시 본다.
-      const discard = this.#cancel.has(roomId) ? '관리자가 멈춤' : reason;
-      if (discard) {
-        this.#status.set(roomId, {
-          state: 'discarded',
-          finishedAt: new Date(this.#now()).toISOString(),
-          reason: discard,
-        });
-        return { discarded: discard };
-      }
-      const budget = this.#limits.linesPerMinute - (this.#postedAt.get(roomId)?.length ?? 0);
-      if (prepared.lines.length > budget) prepared.lines = prepared.lines.slice(0, budget);
+  /**
+   * 사람이 고른 후보를 올린다 (D-032). 사람이 누른 것이라 차례 사이 간격은 보지 않고,
+   * 분당 줄 수를 넘으면 자르지 않고 거절한다.
+   */
+  post(roomId: string, prepared: PreparedTurn, onLine?: () => void): Promise<TurnResult> {
+    if (this.busy(roomId)) throw new Error('이 방에서 이미 차례가 진행 중입니다.');
+    const now = this.#now();
+    const recent = (this.#postedAt.get(roomId) ?? []).filter((time) => now - time < 60_000);
+    this.#postedAt.set(roomId, recent);
+    if (recent.length + prepared.lines.length > this.#limits.linesPerMinute) {
+      throw new Error('1분 동안 올릴 수 있는 줄 수를 넘었습니다. 잠시 뒤에 다시 시도해 주세요.');
+    }
+    this.#cancel.delete(roomId);
+    this.#status.set(roomId, {
+      state: 'posting',
+      startedAt: new Date(now).toISOString(),
+      prepared,
+    });
+    return this.#settle(roomId, () =>
+      this.#execute(roomId, prepared, { picked: true, ...(onLine ? { onLine } : {}) }),
+    );
+  }
+
+  #run(roomId: string, options: StartOptions): Promise<TurnResult | DiscardedTurn> {
+    return this.#settle(roomId, () => this.#prepareAndExecute(roomId, options));
+  }
+
+  async #prepareAndExecute(
+    roomId: string,
+    options: StartOptions,
+  ): Promise<TurnResult | DiscardedTurn> {
+    const prepared = await prepareTurn(this.#deps, {
+      roomId,
+      ...(options.personaId ? { personaId: options.personaId } : {}),
+    });
+    const reason = this.#cancel.has(roomId)
+      ? null
+      : ((await options.beforePost?.(prepared)) ?? null);
+    // beforePost가 기다리는 사이 멈춤을 눌렀을 수 있으므로 다시 본다.
+    const discard = this.#cancel.has(roomId) ? '관리자가 멈춤' : reason;
+    if (discard) {
       this.#status.set(roomId, {
-        state: 'posting',
-        startedAt: new Date(this.#now()).toISOString(),
-        prepared,
-      });
-      const result = await executeTurn(this.#deps, prepared, {
-        cancelled: () => this.#cancel.has(roomId),
-      });
-      const posted = this.#postedAt.get(roomId) ?? [];
-      for (let i = 0; i < result.post.posted.length; i += 1) posted.push(this.#now());
-      this.#postedAt.set(roomId, posted);
-      this.#status.set(roomId, {
-        state: 'done',
+        state: 'discarded',
         finishedAt: new Date(this.#now()).toISOString(),
-        result,
+        reason: discard,
       });
-      return result;
+      return { discarded: discard };
+    }
+    const budget = this.#limits.linesPerMinute - (this.#postedAt.get(roomId)?.length ?? 0);
+    if (prepared.lines.length > budget) prepared.lines = prepared.lines.slice(0, budget);
+    this.#status.set(roomId, {
+      state: 'posting',
+      startedAt: new Date(this.#now()).toISOString(),
+      prepared,
+    });
+    return this.#execute(roomId, prepared);
+  }
+
+  async #execute(
+    roomId: string,
+    prepared: PreparedTurn,
+    options: { picked?: boolean; onLine?: () => void } = {},
+  ): Promise<TurnResult> {
+    const result = await executeTurn(this.#deps, prepared, {
+      cancelled: () => this.#cancel.has(roomId),
+      ...options,
+    });
+    const posted = this.#postedAt.get(roomId) ?? [];
+    for (let i = 0; i < result.post.posted.length; i += 1) posted.push(this.#now());
+    this.#postedAt.set(roomId, posted);
+    this.#status.set(roomId, {
+      state: 'done',
+      finishedAt: new Date(this.#now()).toISOString(),
+      result,
+    });
+    return result;
+  }
+
+  /** 실패를 상태로 남기고, 끝난 시각과 멈춤 표시를 정리한다. */
+  async #settle<T>(roomId: string, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.#status.set(roomId, {

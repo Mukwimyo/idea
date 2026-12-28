@@ -4,6 +4,7 @@ import type { SceneState } from '../persona/types.js';
 import { ratingCauses } from '../store/types.js';
 import type { NpcStore, RatingCause, Room } from '../store/types.js';
 import type { AutoWatcher } from '../auto/watcher.js';
+import type { CandidateDesk } from '../turn/candidates.js';
 import type { TurnRunner, TurnStatus } from '../turn/runner.js';
 
 /** 관리자 페이지 쓰기 기능 (D-026 6). 앱 연결·차례 생성은 설정이 있을 때만 켜진다. */
@@ -13,6 +14,8 @@ export interface AdminContext {
   runner?: TurnRunner;
   /** 자동 차례 (D-028). 차례 생성이 켜졌을 때만 있다. */
   auto?: AutoWatcher;
+  /** 대사 후보 (D-032). 차례 생성이 켜졌을 때만 있다. */
+  candidates?: CandidateDesk;
   /** 평가·지시에 기본으로 남길 이름. */
   defaultAuthor: string;
 }
@@ -85,6 +88,71 @@ function needAuto(context: AdminContext): AutoWatcher {
     );
   }
   return context.auto;
+}
+
+function needCandidates(context: AdminContext): CandidateDesk {
+  if (!context.candidates) {
+    throw new HttpError(
+      503,
+      '대사 후보를 쓸 수 없습니다. 앱 연결과 ANTHROPIC_API_KEY가 필요합니다.',
+    );
+  }
+  return context.candidates;
+}
+
+/** 후보 요청의 인물. 이 방에 배치된 NPC만 된다. */
+async function castPersonaId(store: NpcStore, room: Room, slug: string | null | undefined) {
+  if (!slug) throw new HttpError(400, 'persona_slug을(를) 입력해야 합니다.');
+  const member = (await store.listParticipants(room.id)).find(
+    (row) => row.persona_id !== null && row.left_at === null && row.persona!.slug === slug,
+  );
+  if (!member) throw new HttpError(404, '이 방에 배치되지 않은 인물입니다.');
+  return member.persona_id!;
+}
+
+async function candidateAction(
+  context: AdminContext,
+  method: string,
+  room: Room,
+  extra: string | undefined,
+  body: Record<string, unknown>,
+  url: URL,
+): Promise<ApiResponse | undefined> {
+  const desk = needCandidates(context);
+  const { store } = context;
+  if (method === 'GET' && !extra) {
+    const personaId = await castPersonaId(store, room, url.searchParams.get('persona_slug'));
+    return ok(await desk.view(room.id, personaId));
+  }
+  if (method !== 'POST') return undefined;
+  if (extra !== undefined && extra !== 'pick') return undefined;
+  const personaId = await castPersonaId(store, room, text(body, 'persona_slug'));
+  if (extra === undefined) {
+    const note = text(body, 'note', false);
+    if (note && [...note].length > 500)
+      throw new HttpError(400, '지시는 500자까지 쓸 수 있습니다.');
+    // 끝날 때까지 기다리지 않는다. 실패도 view()의 상태로 알린다.
+    void desk.generate(room.id, personaId, note);
+    return ok(await desk.view(room.id, personaId), 202);
+  }
+  const { index, lines } = body;
+  if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) {
+    throw new HttpError(400, 'index는 0 이상의 정수여야 합니다.');
+  }
+  if (
+    lines !== undefined &&
+    !(Array.isArray(lines) && lines.every((line): line is string => typeof line === 'string'))
+  ) {
+    throw new HttpError(400, 'lines는 문자열 배열이어야 합니다.');
+  }
+  const { finished } = desk.pick(room.id, personaId, {
+    setId: text(body, 'set_id')!,
+    index,
+    ...(lines ? { lines } : {}),
+  });
+  // 올리기 실패는 GET control의 차례 상태로 보인다.
+  finished.catch(() => {});
+  return ok(await desk.view(room.id, personaId), 202);
 }
 
 async function needRoom(store: NpcStore, id: string): Promise<Room> {
@@ -227,9 +295,11 @@ async function roomAction(
         app: Boolean(context.bridge),
         turn: Boolean(context.runner),
         auto: Boolean(context.auto),
+        candidates: Boolean(context.candidates),
       },
     });
   }
+  if (action === 'candidates') return candidateAction(context, method, room, extra, body, url);
   if (method !== 'POST' && !(method === 'GET' && action === 'directives')) return undefined;
 
   switch (action) {
@@ -367,6 +437,9 @@ export async function handleControlApi(
       if (method === 'GET' && id === 'stats') return ok(needAuto(context).stats());
       if (method === 'POST' && id === 'stop-all')
         return ok({ stopped: needAuto(context).stopAll() });
+    }
+    if (resource === 'candidates' && id === 'stats' && !action && method === 'GET') {
+      return ok(needCandidates(context).stats());
     }
     if (resource === 'worlds' && !id) {
       if (method === 'GET') return ok(await store.listWorlds());

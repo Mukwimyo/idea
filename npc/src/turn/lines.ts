@@ -21,3 +21,16 @@ export function pickLineCount(talkativeness: number | undefined, random: Random)
   }
   return distribution.length;
 }
+
+/** 후보마다 줄 수를 뽑는다. 모두 같으면 마지막 하나를 바꿔 길이를 섞는다 (D-032). */
+export function pickCandidateLineCounts(
+  count: number,
+  talkativeness: number | undefined,
+  random: Random,
+): number[] {
+  const counts = Array.from({ length: count }, () => pickLineCount(talkativeness, random));
+  if (count > 1 && counts.every((value) => value === counts[0])) {
+    counts[count - 1] = counts[0] === 1 ? 2 : 1;
+  }
+  return counts;
+}

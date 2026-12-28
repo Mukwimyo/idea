@@ -34,6 +34,8 @@ export interface PostLinesInput {
   random?: Random;
   /** true를 돌려주면 남은 줄을 멈춘다 (관리자 "멈춤"). */
   cancelled?: () => boolean;
+  /** 사람이 고른 후보다 (D-032): 첫 줄은 바로 올리고, 사람이 입력해도 끝까지 올린다. */
+  picked?: boolean;
   /** 한 줄을 올린 직후 부른다 (저장용). 실패하면 남은 줄을 멈추고 오류를 던진다. */
   onPosted?: (index: number, message: AppMessage) => Promise<void>;
 }
@@ -51,7 +53,7 @@ export async function postLines(input: PostLinesInput): Promise<PostResult> {
 
   const stopCheck = async (): Promise<StopReason | null> => {
     if (input.cancelled?.()) return 'cancelled';
-    if (await bridge.othersTyping(appRoomId, clock.now())) return 'human_typing';
+    if (!input.picked && (await bridge.othersTyping(appRoomId, clock.now()))) return 'human_typing';
     return null;
   };
   const typingOff = async () => {
@@ -75,9 +77,10 @@ export async function postLines(input: PostLinesInput): Promise<PostResult> {
       let reason = await stopCheck();
       if (reason) return { posted, stopped: { reason, atIndex: index } };
 
-      await typingOnNow();
+      const immediate = input.picked === true && index === 0;
+      if (!immediate) await typingOnNow();
       // 입력 중 시간 동안 사람 입력을 살핀다. 표시는 typingRefreshMs마다 다시 켠다.
-      let remaining = typingDuration(content, pacing, random);
+      let remaining = immediate ? 0 : typingDuration(content, pacing, random);
       let sinceRefresh = 0;
       while (remaining > 0) {
         const step = Math.min(pacing.pollMs, remaining);
