@@ -6,12 +6,14 @@ export type TurnPromptVersion = (typeof turnPromptVersions)[number];
 export const TURN_PROMPT_VERSION: TurnPromptVersion = 'turn-v2';
 export const TURN_PROMPT_FORMAT = 'turn';
 /** 대사 후보 프롬프트 (D-032). turn-v2의 인물·말투 규칙에 후보 출력 형식을 얹는다. */
-export const PICK_PROMPT_VERSION = 'pick-v1';
+export const PICK_PROMPT_VERSION = 'pick-v2';
 
 export interface HistoryLine {
   speaker: string;
   content: string;
   narration: boolean;
+  /** 지금 차례인 인물이 한 말. */
+  own?: boolean;
 }
 
 export interface TurnPromptInput {
@@ -70,8 +72,16 @@ const formatV1 = (plannedLines: number) => [
   '- 설정에 없는 사실은 지어내지 않는다. 모르면 모른다고 하거나 흐릿하게 둔다.',
 ];
 
-const candidateExample =
-  '{"candidates": [{"stance": "태도", "lines": ["줄", ...], "scene_note": "속마음 메모", "state_suggestion": {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수} 또는 null}, ...]}';
+/** 후보마다 정해진 줄 수만큼 칸을 그려 준다. 말로만 시키면 1줄 후보도 2줄로 쓴다. */
+const candidateExample = ({ lineCounts }: CandidateRequest) =>
+  `{"candidates": [${lineCounts
+    .map(
+      (count) =>
+        `{"stance": "태도", "lines": [${Array(count).fill('"줄"').join(', ')}], "scene_note": "속마음 메모", "state_suggestion": null}`,
+    )
+    .join(
+      ', ',
+    )}]}\nlines의 줄 수는 위 모양과 똑같이 맞춘다. state_suggestion은 null 또는 {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수}.`;
 
 const candidateRules = ({ lineCounts }: CandidateRequest) => [
   `- 같은 순간에 할 수 있는 이번 차례의 후보를 ${lineCounts.length}개 쓴다. 후보는 이어지는 대사가 아니라 서로 바꿔 쓸 수 있는 대안이다. 사람이 하나만 고른다.`,
@@ -86,6 +96,8 @@ const linesRule = (plannedLines: number, candidates?: CandidateRequest) =>
 
 const formatV2 = (plannedLines: number, targetChars: number, candidates?: CandidateRequest) => [
   '- 인물의 말투 설정을 무엇보다 먼저 지킨다. 말투에 적힌 습관(비유·호칭·말끝)이 대사에 실제로 묻어나야 한다.',
+  candidates &&
+    '- 다만 비유처럼 눈에 띄는 습관은 후보 전체를 통틀어 한 번만 쓰고, 나머지 후보는 평범한 말로 성격을 드러낸다. 최근 대화에서 이미 썼으면 쓰지 않아도 된다.',
   linesRule(plannedLines, candidates),
   `- 메신저 채팅이다. 한 줄은 ${targetChars}자 안팎으로 짧게 쓴다. 상대가 짧게 말하면 짧게 받는다.`,
   '- 대부분의 차례는 행동 묘사 없이 말만으로 충분하다. 행동은 말로는 안 되는 순간에만, 한 차례에 많아야 한 줄, 괄호로 짧게: (공구를 내려놓으며). 줄을 행동으로 시작하는 버릇을 만들지 않는다. 별표·따옴표는 쓰지 않는다.',
@@ -123,6 +135,7 @@ export function buildTurnPrompt(input: TurnPromptInput): { system: string; user:
   const { candidates } = input;
   const v2 = candidates !== undefined || (input.version ?? TURN_PROMPT_VERSION) === 'turn-v2';
   const targetChars = input.targetChars ?? 40;
+  const continuing = input.history.at(-1)?.own === true;
   const name = profile.name;
   const traits = Object.entries(profile.traits ?? {})
     .map(([key, value]) => {
@@ -151,7 +164,7 @@ export function buildTurnPrompt(input: TurnPromptInput): { system: string; user:
       [
         'JSON 객체 하나만 출력한다. 다른 말은 쓰지 않는다.',
         v2
-          ? `${candidates ? candidateExample : '{"lines": ["줄", ...], "scene_note": "속마음 메모", "state_suggestion": {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수} 또는 null}'}\nscene_note는 비우지 않는다. 참여자에게 안 보이는 속마음 한두 문장이다: 지금 상대를 어떻게 보는지, 무엇을 숨기거나 신경 쓰는지. "다음에 ~로 넘어간다" 같은 화제 계획은 쓰지 않는다.`
+          ? `${candidates ? candidateExample(candidates) : '{"lines": ["줄", ...], "scene_note": "속마음 메모", "state_suggestion": {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수} 또는 null}'}\nscene_note는 비우지 않는다. 참여자에게 안 보이는 속마음 한두 문장이다: 지금 상대를 어떻게 보는지, 무엇을 숨기거나 신경 쓰는지. "다음에 ~로 넘어간다" 같은 화제 계획은 쓰지 않는다.`
           : '{"lines": ["줄", ...], "scene_note": "다음 흐름과 속마음 메모(참여자에게 안 보임)", "state_suggestion": {"mood": "...", "fatigue": 1~5, "reveal_stage": 정수} 또는 null}',
         'state_suggestion은 이번 차례로 상태가 바뀌었을 때만 채운다. 속 공개 단계는 계기(신뢰가 쌓임, 추궁, 실수)가 있을 때만 하나 올린다.',
       ].join('\n'),
@@ -225,7 +238,13 @@ export function buildTurnPrompt(input: TurnPromptInput): { system: string; user:
     candidates?.note?.trim() &&
       section('이번 후보에만 주는 지시 (가장 먼저 따른다)', candidates.note),
     candidates
-      ? `이제 ${name}의 차례다. 마지막 말에 반응하는 후보 ${candidates.lineCounts.length}개를, 줄마다 ${targetChars}자 안팎으로 JSON으로 출력한다.`
+      ? `이제 ${name}의 차례다. ${
+          continuing
+            ? `마지막 말은 ${name} 자신이 했고 상대는 아직 답하지 않았다. 상대가 답했거나 승낙한 것처럼 쓰지 않고, 자기가 한 말에 스스로 답하지도 않는다. 자기 말에 덧붙이거나, 대답을 기다리다 반응하거나, 다른 말을 꺼내는`
+            : '마지막 말에 반응하는'
+        } 후보 ${candidates.lineCounts.length}개를, 줄마다 ${targetChars}자 안팎으로 JSON으로 출력한다.${
+          candidates.avoid?.length ? ' 이미 보여 준 후보와는 내용도 태도도 다르게 쓴다.' : ''
+        }`
       : v2
         ? `이제 ${name}의 차례다. 마지막 말에 반응해 ${input.plannedLines}줄, 줄마다 ${targetChars}자 안팎으로 JSON을 출력한다.`
         : `이제 ${name}의 차례다. ${input.plannedLines}줄로 JSON을 출력한다.`,

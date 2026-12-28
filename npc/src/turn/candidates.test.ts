@@ -77,6 +77,7 @@ async function setup(replies: string[], linesPerMinute = 20) {
       apiKey: 'k',
       modelExtra: 'extra',
       modelMajor: 'major',
+      modelPick: 'pick',
       effort: 'low',
       maxTokens: 4000,
       timeoutMs: 1000,
@@ -127,6 +128,7 @@ describe('대사 후보', () => {
       ['화제 돌리기', ['밥은 먹었어?']],
     ]);
     expect(llm.requests).toHaveLength(1);
+    expect(llm.requests[0]!.model).toBe('pick');
     const { messages } = llm.requests[0]!;
     expect(messages[0]!.content).toContain('후보를 3개 쓴다');
     expect(messages[0]!.content).toContain('후보 3은 1줄');
@@ -156,7 +158,7 @@ describe('대사 후보', () => {
 
     const message = (await store.listMessages(roomId)).find((row) => row.content === '됐어.')!;
     expect(await store.getGeneration(message.id)).toMatchObject({
-      prompt_version: 'pick-v1',
+      prompt_version: 'pick-v2',
       scene_note: '밀어내기 속마음',
     });
     expect(records).toHaveLength(1);
@@ -169,6 +171,42 @@ describe('대사 후보', () => {
     expect(JSON.stringify(records)).not.toContain('어제 어디');
     expect((await desk.view(roomId, personaId)).used).toEqual({ set_id: setId, index: 0 });
     expect(() => desk.pick(roomId, personaId, { setId, index: 1 })).toThrow('이미 고른');
+  });
+
+  it('후보마다 정한 줄 수만큼 칸을 그려 준다', async () => {
+    const { desk, llm, roomId, personaId } = await setup([three]);
+    await desk.generate(roomId, personaId);
+    const { content } = llm.requests[0]!.messages[0]!;
+    expect(content).toContain('후보 1은 2줄, 후보 2은 2줄, 후보 3은 1줄');
+    expect(content.match(/"lines": \["줄", "줄"\]/g)).toHaveLength(2);
+    expect(content.match(/"lines": \["줄"\]/g)).toHaveLength(1);
+  });
+
+  it('다시 만들 때 이미 보여 준 줄이 든 후보는 버린다', async () => {
+    const again = reply(
+      ['밀어내기', ['됐어.', '들어가.']],
+      ['농담', ['야간 수당이라도 줄래?']],
+      ['침묵', ['......']],
+    );
+    const { desk, llm, roomId, personaId } = await setup([three, again]);
+    await desk.generate(roomId, personaId);
+    await desk.generate(roomId, personaId);
+    const latest = (await desk.view(roomId, personaId)).sets[0]!;
+    expect(latest.candidates.map((row) => row.stance)).toEqual(['농담', '침묵']);
+    expect(llm.requests).toHaveLength(2);
+    expect(llm.requests[1]!.messages[1]!.content).toContain('내용도 태도도 다르게');
+  });
+
+  it('마지막 말이 자기 말이면 답을 지어내지 말고 이어 말하게 한다', async () => {
+    const { desk, llm, roomId, personaId } = await setup([three, three]);
+    await desk.generate(roomId, personaId);
+    const setId = (await desk.view(roomId, personaId)).sets[0]!.id;
+    await desk.pick(roomId, personaId, { setId, index: 0 }).finished;
+    await desk.generate(roomId, personaId);
+    const [first, second] = llm.requests.map((request) => request.messages[1]!.content);
+    expect(first).toContain('마지막 말에 반응하는 후보');
+    expect(second).toContain('상대는 아직 답하지 않았다');
+    expect(second).not.toContain('마지막 말에 반응하는 후보');
   });
 
   it('고쳐서 올리면 고친 줄을 기록하고, 다음에는 새 묶음부터 시작한다', async () => {

@@ -222,11 +222,15 @@ describe('loadTurnConfig', () => {
     expect(loadTurnConfig({ ANTHROPIC_API_KEY: 'k' })).toMatchObject({
       modelExtra: 'claude-haiku-5-5',
       modelMajor: 'claude-sonnet-5-5',
+      modelPick: 'claude-sonnet-5-6',
       effort: 'low',
       maxTokens: 4000,
     });
     expect(() => loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_TURN_EFFORT: 'max' })).toThrow();
     expect(() => loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_TURN_HISTORY: '0' })).toThrow();
+    expect(
+      loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_MODEL_PICK: 'claude-haiku-5-5' })?.modelPick,
+    ).toBe('claude-haiku-5-5');
     expect(loadTurnConfig({ ANTHROPIC_API_KEY: 'k' })?.promptVersion).toBe('turn-v2');
     expect(
       loadTurnConfig({ ANTHROPIC_API_KEY: 'k', NPC_TURN_PROMPT: 'turn-v1' })?.promptVersion,

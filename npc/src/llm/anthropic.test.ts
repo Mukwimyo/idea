@@ -49,7 +49,21 @@ describe('AnthropicProvider', () => {
     });
   });
 
-  it("'none'은 low로 보내고 max_tokens 종료를 length로 읽는다", async () => {
+  it("'none'이면 Haiku는 생각을 끈다", async () => {
+    const fetch = reply({ content: [{ type: 'text', text: 'x' }], stop_reason: 'end_turn' });
+    const provider = new AnthropicProvider({ ...config, effort: 'none' }, { fetch });
+    const response = await provider.chat({ messages: [{ role: 'user', content: 'a' }] });
+    const body = JSON.parse(
+      String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    );
+    expect(body).toMatchObject({
+      thinking: { type: 'disabled' },
+      output_config: { effort: 'low' },
+    });
+    expect(response.options.reasoningEffort).toBe('none');
+  });
+
+  it("생각을 못 끄는 모델은 'none'을 low로 보내고 max_tokens 종료를 length로 읽는다", async () => {
     const fetch = reply({ content: [{ type: 'text', text: 'x' }], stop_reason: 'max_tokens' });
     const provider = new AnthropicProvider(config, { fetch });
     const response = await provider.chat({
@@ -61,6 +75,7 @@ describe('AnthropicProvider', () => {
       String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body),
     );
     expect(body.output_config).toEqual({ effort: 'low' });
+    expect(body.thinking).toBeUndefined();
     expect(body.model).toBe('claude-sonnet-5-5');
     expect(response.finishReason).toBe('length');
   });
