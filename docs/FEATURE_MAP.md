@@ -29,7 +29,7 @@
 | 북마크 | `toggleMessageBookmark`, `jumpToBookmarkedMessage`, `bookmarkPreview` |
 | 방 이름, 공유 테마, 테마 따르기 | `saveRoomName`, `saveSharedTheme`, `toggleFollow` |
 | 초대 (코드 복사, 다른 방으로 초대) | `copyInviteCode`, `sendRoomInvite`, `enterInvitedRoom` |
-| 대화 내보내기 | `exportChat` |
+| 대화 내보내기 (방 전체, TXT) | `exportChat`, `features/messages/chatExport.js` |
 | 방 나가기 | `leaveRoom` |
 | 하단 도구 시트 (드래그) | `startToolSheetDrag`, `closeRoleplayMenu` |
 | 빠른 도구 (즐겨찾기) | `selectQuickTool`, `toggleQuickToolFavorite`, `components/QuickToolPicker.jsx`, `features/rooms/quickToolPreferences.js` |

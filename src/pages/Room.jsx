@@ -33,6 +33,7 @@ import {
   sendRoomMessage as sendRoomMessageRpc,
   updateMessageContent,
 } from '../features/messages/messageApi'
+import { buildChatExportText, fetchAllRoomMessages, fetchRoomCommunicationLines } from '../features/messages/chatExport'
 import { canAppendNarration, formatNewMessageCount, highestReadableMessage, mergeMessages, messageRenderKey } from '../features/messages/messageState'
 import { readQuickToolPreferences, toggleFavoriteTool, writeQuickToolPreferences } from '../features/rooms/quickToolPreferences'
 import {
@@ -186,6 +187,7 @@ export default function Room() {
   const { roomId } = useParams()
   const navigate = useNavigate()
   const { toast, showToast } = useToast()
+  const [exportingChat, setExportingChat] = useState(false)
   const { confirmation, confirm, closeConfirmation } = useConfirmDialog()
   const [room, setRoom] = useState(null)
   const [messages, setMessages] = useState([])
@@ -1514,23 +1516,24 @@ export default function Room() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  const exportChat = () => {
-    const lines = messages
-      .filter(message => !message.id.toString().startsWith('temp-'))
-      .map(message => {
-        const time = new Date(message.created_at).toLocaleString('ko-KR')
-        const speaker = message.type === 'narration' ? '나레이션' : message.characters?.name || '알 수 없음'
-        let content = message.type === 'image' ? `[이미지] ${message.content}` : message.content
-        if (message.type === 'image_group') {
-          try {
-            content = `[이미지 ${JSON.parse(message.content).length}장]`
-          } catch {
-            content = '[이미지 묶음]'
-          }
-        }
-        return `[${time}] ${speaker}\n${content}`
-      })
-    const blob = new Blob([`${room?.name || 'IDEA 채팅'}\n\n${lines.join('\n\n')}`], { type: 'text/plain;charset=utf-8' })
+  const exportChat = async () => {
+    if (exportingChat) return
+    setExportingChat(true)
+    let text
+    try {
+      const [allMessages, communicationLines] = await Promise.all([
+        fetchAllRoomMessages(supabase, roomId),
+        fetchRoomCommunicationLines(supabase, roomId),
+      ])
+      text = buildChatExportText(room?.name, allMessages, communicationLines)
+    } catch (error) {
+      console.error('chat export failed:', error.message)
+      showToast('대화를 모두 불러오지 못해 저장하지 않았어요. 다시 시도해주세요.', 'error')
+      return
+    } finally {
+      setExportingChat(false)
+    }
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
@@ -2017,8 +2020,8 @@ export default function Room() {
                 }}>
                 날짜로 이동
               </Button>
-              <Button variant="secondary" onClick={exportChat}>
-                채팅 내보내기
+              <Button variant="secondary" onClick={exportChat} disabled={exportingChat}>
+                {exportingChat ? '대화 불러오는 중…' : '채팅 내보내기'}
               </Button>
             </div>
             <Button variant="secondary" block className="room-settings-panel__characters" onClick={() => { closeThemePanel(); navigate(`/room/${roomId}/characters`) }}>
